@@ -33,8 +33,25 @@ async function docker(args, timeout = 120000) {
   }
   catch { throw Error(`Docker command failed during ${stage}; raw output withheld to protect runtime credentials`); }
 }
+// Every value ever written this run (earlier passwords included), for masking.
+const written = [];
 function writeEnv(values) {
+  written.push(...Object.values(values));
   fs.writeFileSync(envFile, Object.entries(values).map(([k,v]) => `${k}=${v}`).join('\n')+'\n', {mode: 0o600});
+}
+// Masks every runtime value (and any long hex run) so container output can be shown safely.
+function mask(text, values) {
+  let masked = text;
+  for (const value of (Array.isArray(values) ? values : Object.values(values)).map(String).filter((value) => value.length >= 4).sort((a, b) => b.length - a.length)) {
+    masked = masked.split(value).join('[masked]');
+  }
+  return masked.replace(/[0-9a-f]{24,}/gi, '[masked]');
+}
+// Last lines of the container's output, masked, for a failed startup.
+async function startupOutput(lastProbe) {
+  let logs;
+  try { logs = await docker(['logs', '--tail', '60', name]); } catch { logs = '(container output unavailable)'; }
+  console.error(`Last /login probe: ${lastProbe}\nContainer output (masked):\n${mask(logs, written)}`);
 }
 async function start() {
   await docker(['run', '-d', '--name', name, '--env-file', envFile,
@@ -43,11 +60,20 @@ async function start() {
     '-v', `${volumes[1]}:/home/deviceyard/.android`, image]);
   const binding = JSON.parse(await docker(['inspect', '--format', '{{json .NetworkSettings.Ports}}', name]));
   const base = `http://127.0.0.1:${binding['8080/tcp'][0].HostPort}`;
+  let lastProbe = 'none';
   for (let i=0; i<120; i++) {
-    if (await docker(['inspect','--format','{{.State.Running}}',name]) !== 'true') throw Error('Container exited before startup');
-    try { if ((await fetch(base+'/login', {signal:AbortSignal.timeout(1000)})).status === 200) return base; } catch {}
+    if (await docker(['inspect','--format','{{.State.Running}}',name]) !== 'true') {
+      await startupOutput(lastProbe);
+      throw Error('Container exited before startup');
+    }
+    try {
+      const status = (await fetch(base+'/login', {signal:AbortSignal.timeout(1000)})).status;
+      if (status === 200) return base;
+      lastProbe = `HTTP ${status}`;
+    } catch (error) { lastProbe = error.cause?.code || error.name; }
     await new Promise(resolve => setTimeout(resolve,500));
   }
+  await startupOutput(lastProbe);
   throw Error('Container did not serve dashboard within timeout');
 }
 async function login(base) {
@@ -126,4 +152,7 @@ async function main() {
     fs.rmSync(directory,{recursive:true,force:true});
   }
 }
-main().catch(error => { console.error(`Container smoke failed (${stage}): ${error.message}`); process.exitCode=1; });
+module.exports = {mask};
+if (require.main === module) {
+  main().catch(error => { console.error(`Container smoke failed (${stage}): ${error.message}`); process.exitCode=1; });
+}
