@@ -53,13 +53,45 @@ async function startupOutput(lastProbe) {
   try { logs = await docker(['logs', '--tail', '60', name]); } catch { logs = '(container output unavailable)'; }
   console.error(`Last /login probe: ${lastProbe}\nContainer output (masked):\n${mask(logs, written)}`);
 }
+// Self-hosted agents run in a container next to the host's Docker (docker-outside-of-Docker):
+// a published loopback port lands on the host, out of the agent's reach. There the smoke
+// container joins the agent's own network and is probed on its address there.
+// The first network with an address the smoke container can share; null keeps the published port
+// (no usable network, or host networking, where the host's loopback is the agent's own).
+function agentNetwork(inspectNetworks) {
+  const usable = Object.entries(JSON.parse(inspectNetworks))
+    .filter(([network, settings]) => !['host', 'none'].includes(network) && settings?.IPAddress);
+  return usable.length ? usable[0][0] : null;
+}
+function dashboardUrl({network, networks, ports}) {
+  if (!network) return `http://127.0.0.1:${ports['8080/tcp'][0].HostPort}`;
+  const address = networks[network]?.IPAddress;
+  if (!address) throw Error(`The smoke container has no address on ${network}`);
+  return `http://${address}:8080`;
+}
+let sharedNetwork;
+async function network() {
+  if (sharedNetwork === undefined) {
+    sharedNetwork = null;
+    // Only when this runs in a container the local Docker knows by its hostname (docker-outside-of-Docker);
+    // any other container (its own dockerd, a custom hostname) keeps the published port as before.
+    if (fs.existsSync('/.dockerenv')) {
+      try { sharedNetwork = agentNetwork(await docker(['inspect', '--format', '{{json .NetworkSettings.Networks}}', os.hostname()])); }
+      catch { sharedNetwork = null; }
+    }
+  }
+  return sharedNetwork;
+}
 async function start() {
+  const shared = await network();
   await docker(['run', '-d', '--name', name, '--env-file', envFile,
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
-    '-p', '127.0.0.1::8080', '-v', `${volumes[0]}:/data`,
+    ...(shared ? ['--network', shared] : ['-p', '127.0.0.1::8080']), '-v', `${volumes[0]}:/data`,
     '-v', `${volumes[1]}:/home/deviceyard/.android`, image]);
-  const binding = JSON.parse(await docker(['inspect', '--format', '{{json .NetworkSettings.Ports}}', name]));
-  const base = `http://127.0.0.1:${binding['8080/tcp'][0].HostPort}`;
+  const settings = JSON.parse(await docker(['inspect', '--format', '{{json .NetworkSettings}}', name]));
+  let base;
+  try { base = dashboardUrl({network: shared, networks: settings.Networks, ports: settings.Ports}); }
+  catch (error) { await startupOutput('none'); throw error; }
   let lastProbe = 'none';
   for (let i=0; i<120; i++) {
     if (await docker(['inspect','--format','{{.State.Running}}',name]) !== 'true') {
@@ -152,7 +184,7 @@ async function main() {
     fs.rmSync(directory,{recursive:true,force:true});
   }
 }
-module.exports = {mask};
+module.exports = {mask, agentNetwork, dashboardUrl};
 if (require.main === module) {
   main().catch(error => { console.error(`Container smoke failed (${stage}): ${error.message}`); process.exitCode=1; });
 }
