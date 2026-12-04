@@ -5,7 +5,14 @@ import type { RunResponse } from "./apiTypes";
 export type FarmErrorKind = "auth" | "not_found" | "unreachable" | "server" | "timeout";
 
 export class FarmError extends Error {
-  constructor(message: string, readonly kind: FarmErrorKind, readonly status?: number) {
+  constructor(
+    message: string,
+    readonly kind: FarmErrorKind,
+    readonly status?: number,
+    /** True when the farm itself answered with a DeviceYard JSON error body
+     * (`error` or `code`): a deliberate, permanent answer, not a proxy's. */
+    readonly farmAnswered = false,
+  ) {
     super(message);
     this.name = "FarmError";
   }
@@ -39,6 +46,9 @@ export interface RequestOptions {
    * ask again (a poll loop) wants a stalled request to fail fast rather than
    * inherit a default sized for a slow upload. */
   timeoutMs?: number;
+  /** `false` makes this call fail on the first error instead of riding out a
+   * farm restart (for startup probes that must not block). */
+  retry?: false;
   /** Also told about each retry of this one call (in addition to the
    * client-wide `config.onRetry`). */
   onRetry?: (info: RetryInfo) => void;
@@ -54,10 +64,25 @@ export function retryDelays(): number[] {
 }
 
 /** What a restarting farm looks like from outside: nothing listening,
- * a dropped socket, a stall, or the reverse proxy's 502/503/504. */
+ * a dropped socket, a stall, or the reverse proxy's 502/503/504. A 503 that
+ * carries a DeviceYard JSON error (e.g. "no device is enrolled", code
+ * MAINTENANCE_MODE) is the farm's own permanent answer and is not retried. */
 function isRetryable(err: FarmError): boolean {
   if (err.kind === "unreachable" || err.kind === "timeout") return true;
-  return err.kind === "server" && (err.status === 502 || err.status === 503 || err.status === 504);
+  return err.kind === "server" && !err.farmAnswered
+    && (err.status === 502 || err.status === 503 || err.status === 504);
+}
+
+/** True when the body is a JSON object with a string `error` or `code`. */
+function isFarmErrorBody(text: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed === null || typeof parsed !== "object") return false;
+    const o = parsed as Record<string, unknown>;
+    return typeof o.error === "string" || typeof o.code === "string";
+  } catch {
+    return false;
+  }
 }
 
 export interface FarmClient {
@@ -96,7 +121,8 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
 
   const check = async (res: Response, path: string): Promise<Response> => {
     if (res.ok) return res;
-    const body = clean(await res.text().catch(() => "")).slice(0, 2000);
+    const rawBody = await res.text().catch(() => "");
+    const body = clean(rawBody).slice(0, 2000);
     const where = safeUrl(url(path));
     if (res.status === 401 || res.status === 403) {
       // The server's own reason ("not a member of that org", "this token
@@ -118,7 +144,7 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
       // another org"; neither does this message.
       throw new FarmError(`not found: ${where} (it may not exist, or belong to another org)`, "not_found", 404);
     }
-    throw new FarmError(`the farm returned HTTP ${res.status} for ${where}: ${body}`, "server", res.status);
+    throw new FarmError(`the farm returned HTTP ${res.status} for ${where}: ${body}`, "server", res.status, isFarmErrorBody(rawBody));
   };
 
   /** A 200 whose body is not JSON (a misconfigured MOBILE_FARM_URL landing
@@ -176,6 +202,7 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
     run: (signal: AbortSignal) => Promise<T>,
     timeoutMs = config.timeoutMs,
     onRetry?: (info: RetryInfo) => void,
+    retry = true,
   ): Promise<T> => {
     let deadline: number | undefined;
     const delays = retryDelays();
@@ -195,7 +222,7 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
         }
         const waitMs = delays[Math.min(attempt, delays.length - 1)];
         if (deadline === undefined) deadline = now() + RETRY_DEADLINE_MS;
-        if (!(err instanceof FarmError) || err !== caught || !isRetryable(err) || now() + waitMs > deadline) throw err;
+        if (!(err instanceof FarmError) || err !== caught || !retry || !isRetryable(err) || now() + waitMs > deadline) throw err;
         previous = err;
         const info: RetryInfo = { attempt: attempt + 1, waitMs, reason: err.message };
         config.onRetry?.(info);
@@ -220,7 +247,7 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
         const res = await fetch(url(path), { headers: headers(), signal });
         await check(res, path);
         return parseJson<T>(await res.text(), path);
-      }, opts?.timeoutMs, opts?.onRetry);
+      }, opts?.timeoutMs, opts?.onRetry, opts?.retry !== false);
     },
 
     async getBinary(path, range) {

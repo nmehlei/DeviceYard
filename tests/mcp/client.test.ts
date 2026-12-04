@@ -417,6 +417,44 @@ describe("retries through a farm restart", () => {
     }
   });
 
+  it("does not retry a 503 that carries a DeviceYard JSON error", async () => {
+    let n = 0;
+    handler = (_req, res) => {
+      n += 1;
+      res.writeHead(503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "no device is enrolled" }));
+    };
+    const { c, waits } = retrying();
+    const err = await c.getJson("/x").catch((e) => e as FarmError);
+    expect(err).toBeInstanceOf(FarmError);
+    expect((err as FarmError).status).toBe(503);
+    expect((err as FarmError).message).toContain("no device is enrolled");
+    expect(n).toBe(1);
+    expect(waits).toEqual([]);
+  });
+
+  it("does not retry a 503 with a MAINTENANCE_MODE code", async () => {
+    let n = 0;
+    handler = (_req, res) => { n += 1; res.writeHead(503); res.end(JSON.stringify({ code: "MAINTENANCE_MODE" })); };
+    const { c } = retrying();
+    await expect(c.getJson("/x")).rejects.toMatchObject({ status: 503 });
+    expect(n).toBe(1);
+  });
+
+  it("retries a 503 with an HTML body and a 502 with no body", async () => {
+    let n = 0;
+    handler = (_req, res) => {
+      n += 1;
+      if (n === 1) { res.writeHead(503, { "Content-Type": "text/html" }); res.end("<html>Service Unavailable</html>"); return; }
+      if (n === 2) { res.writeHead(502); res.end(); return; }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{\"ok\":true}");
+    };
+    const { c } = retrying();
+    await expect(c.getJson("/x")).resolves.toEqual({ ok: true });
+    expect(n).toBe(3);
+  });
+
   it("gives up after 5 minutes with the same FarmError", async () => {
     handler = (_req, res) => { res.writeHead(503); res.end("down"); };
     const { c, waits } = retrying();
