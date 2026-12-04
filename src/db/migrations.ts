@@ -274,9 +274,15 @@ const MIGRATIONS: string[] = [
    ALTER TABLE devices ADD COLUMN isolation_capable INTEGER CHECK(isolation_capable IN (0,1));`,
   `ALTER TABLE maintenance_settings ADD COLUMN requested_by TEXT CHECK(requested_by IN ('maintenance-service','user'));
    UPDATE maintenance_settings SET requested_by = 'user' WHERE requested = 1;`,
+  // Idempotent job submission: a client retrying POST /run sends the same
+  // Idempotency-Key, and the unique index makes a second row for one
+  // (org, key) impossible. The key lives as long as retention keeps the job.
+  `ALTER TABLE jobs ADD COLUMN idempotency_key TEXT;
+   ALTER TABLE jobs ADD COLUMN idempotency_fingerprint TEXT;
+   CREATE UNIQUE INDEX jobs_org_idempotency ON jobs(org, idempotency_key) WHERE idempotency_key IS NOT NULL;`,
 ];
 
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 export function migrate(db: Db): number {
   const row = db.get<{ user_version: number }>("PRAGMA user_version");

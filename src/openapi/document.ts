@@ -158,8 +158,12 @@ add("/openapi.json", OpenAPIV3_1.HttpMethods.GET, op("getOpenApiDocument", "Open
 
 add("/run", OpenAPIV3_1.HttpMethods.POST, op("submitRun", "CI", "Queue a test run", {
   202: json(object({ id: { type: "string" }, status: { type: "string", const: "queued" }, warnings: array({ type: "string" }) }, ["id", "status"]), "Run queued"),
-  ...errorResponses(400, 401, 403, 413, 500, 503),
-}, { requestBody: { required: true, content: { "multipart/form-data": { schema: object({
+  ...errorResponses(400, 401, 403, 409, 413, 500, 503),
+}, { parameters: [{
+  name: 'Idempotency-Key', in: 'header', required: false,
+  schema: { type: 'string', pattern: '^[A-Za-z0-9-]{8,128}$' },
+  description: 'Optional retry key, unique per organisation (a random UUID is recommended). Repeating a submission with the same key and the same body and uploads answers the original job instead of creating another; the same key with a different submission is 409. The key stays bound to the job for as long as retention keeps it.',
+}], requestBody: { required: true, content: { "multipart/form-data": { schema: object({
   apk: { type: "string", format: "binary" }, flowsArchive: { type: "string", format: "binary" },
   flows: { type: "string", description: "JSON array of flow identifiers" },
   env: { type: "string", description: "Optional JSON object of string environment values" },

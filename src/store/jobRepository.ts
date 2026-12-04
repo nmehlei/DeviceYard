@@ -175,6 +175,15 @@ function toStep(record: StepRecord): StepRow {
 
 export type MaintenanceOwner = 'maintenance-service' | 'user';
 
+/** Thrown by createJob when another job in the same org already holds the
+ * idempotency key - the loser of a concurrent submission race. */
+export class IdempotencyConflict extends Error {
+  override readonly name = 'IdempotencyConflict';
+  constructor(readonly existingJobId: string) {
+    super('a job with this idempotency key already exists');
+  }
+}
+
 export class JobRepository {
   constructor(
     private readonly db: Db,
@@ -189,7 +198,8 @@ export class JobRepository {
     appVersion?: string | null,
     preparedId?: string,
     requiredDeviceTags: string[] = [],
-    isolation: IsolationMode = 'disabled'
+    isolation: IsolationMode = 'disabled',
+    idempotency?: { key: string; fingerprint: string }
   ): JobRow {
     const createdAt = this.now();
     const id = preparedId ?? `${createdAt}-${Math.random().toString(36).slice(2, 8)}`;
@@ -200,7 +210,7 @@ export class JobRepository {
     this.db.exec("BEGIN");
     try {
       this.db.run(
-        "INSERT INTO jobs (id, org, status, created_at, env_json, app_id, app_version, required_device_tags_json, isolation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO jobs (id, org, status, created_at, env_json, app_id, app_version, required_device_tags_json, isolation, idempotency_key, idempotency_fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         org,
         "queued",
@@ -209,7 +219,9 @@ export class JobRepository {
         appId ?? null,
         appVersion ?? null,
         tagsJson,
-        isolationMode
+        isolationMode,
+        idempotency?.key ?? null,
+        idempotency?.fingerprint ?? null
       );
 
       const names = [...SETUP_STEPS.map((name) => ({ kind: "setup", name })), ...flows.map((name) => ({ kind: "flow", name }))];
@@ -227,12 +239,27 @@ export class JobRepository {
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");
+      // Identified by state, not by the driver's error text: if a different
+      // job now holds this (org, key), the insert lost to it.
+      if (idempotency) {
+        const existing = this.findJobByIdempotencyKey(org, idempotency.key);
+        if (existing && existing.id !== id) throw new IdempotencyConflict(existing.id);
+      }
       throw err;
     }
 
     const job = this.getJob(id);
     if (!job) throw new Error(`job ${id} vanished immediately after insert`);
     return job;
+  }
+
+  findJobByIdempotencyKey(org: string, key: string): { id: string; fingerprint: string } | undefined {
+    const row = this.db.get<{ id: string; idempotency_fingerprint: string | null }>(
+      "SELECT id, idempotency_fingerprint FROM jobs WHERE org = ? AND idempotency_key = ?",
+      org,
+      key
+    );
+    return row ? { id: row.id, fingerprint: row.idempotency_fingerprint ?? '' } : undefined;
   }
 
   getJob(id: string): JobRow | undefined {

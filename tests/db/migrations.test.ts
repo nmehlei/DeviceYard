@@ -183,6 +183,9 @@ test("a database already at version 6 migrates forward to upload_settings", () =
   db.exec("ALTER TABLE jobs DROP COLUMN isolation");
   db.exec("ALTER TABLE flow_runs DROP COLUMN profile_ms");
   db.exec("ALTER TABLE devices DROP COLUMN isolation_capable");
+  db.exec("DROP INDEX jobs_org_idempotency");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_key");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_fingerprint");
   db.exec("PRAGMA user_version = 6");
 
   expect(migrate(db)).toBe(SCHEMA_VERSION);
@@ -224,8 +227,25 @@ test("migration 10 adds reset_policy defaulting to app-only", () => {
   expect(inserted?.reset_policy).toBe("app-only");
 });
 
-test("SCHEMA_VERSION is 16", () => {
-  expect(SCHEMA_VERSION).toBe(16);
+test("SCHEMA_VERSION is 17", () => {
+  expect(SCHEMA_VERSION).toBe(17);
+});
+
+test("migration 17 keeps existing jobs keyless and allows one job per (org, idempotency key)", () => {
+  migrate(db);
+  db.exec("DROP INDEX jobs_org_idempotency");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_key");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_fingerprint");
+  db.exec("PRAGMA user_version = 16");
+  db.run("INSERT INTO jobs (id, org, status, created_at) VALUES ('old1', 'org', 'done', 1)");
+  db.run("INSERT INTO jobs (id, org, status, created_at) VALUES ('old2', 'org', 'done', 2)");
+  expect(migrate(db)).toBe(SCHEMA_VERSION);
+  expect(db.all<{ idempotency_key: string | null }>("SELECT idempotency_key FROM jobs").map((r) => r.idempotency_key)).toEqual([null, null]);
+  db.run("INSERT INTO jobs (id, org, status, created_at, idempotency_key, idempotency_fingerprint) VALUES ('a', 'org', 'queued', 3, 'key-0001', 'fp')");
+  db.run("INSERT INTO jobs (id, org, status, created_at, idempotency_key, idempotency_fingerprint) VALUES ('b', 'other', 'queued', 3, 'key-0001', 'fp')");
+  expect(() =>
+    db.run("INSERT INTO jobs (id, org, status, created_at, idempotency_key, idempotency_fingerprint) VALUES ('c', 'org', 'queued', 4, 'key-0001', 'fp')")
+  ).toThrow(/UNIQUE/);
 });
 
 test('migration 14 preserves populated version 13 jobs as unconstrained', () => {
@@ -236,6 +256,9 @@ test('migration 14 preserves populated version 13 jobs as unconstrained', () => 
   db.exec("ALTER TABLE flow_runs DROP COLUMN profile_ms");
   db.exec("ALTER TABLE devices DROP COLUMN isolation_capable");
   db.exec("ALTER TABLE maintenance_settings DROP COLUMN requested_by");
+  db.exec("DROP INDEX jobs_org_idempotency");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_key");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_fingerprint");
   db.exec("PRAGMA user_version = 13");
   db.run("INSERT INTO devices (id,label,is_active,added_at) VALUES ('phone','Phone',1,1)");
   db.run("INSERT INTO jobs (id,org,status,created_at) VALUES ('queued','org','queued',1)");
@@ -248,6 +271,9 @@ test("migration 16 marks an existing maintenance request as user-owned", () => {
   migrate(db);
   db.exec("ALTER TABLE maintenance_settings DROP COLUMN requested_by");
   db.exec("UPDATE maintenance_settings SET requested = 1");
+  db.exec("DROP INDEX jobs_org_idempotency");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_key");
+  db.exec("ALTER TABLE jobs DROP COLUMN idempotency_fingerprint");
   db.exec("PRAGMA user_version = 15");
   migrate(db);
   expect(db.get<{ requested_by: string | null }>("SELECT requested_by FROM maintenance_settings")?.requested_by).toBe("user");

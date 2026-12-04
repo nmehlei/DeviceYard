@@ -1,5 +1,5 @@
 import os from "os";
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { JobInputsStore } from './store/jobInputs';
 import { MaintenanceCoordinator } from './maintenance/coordinator';
 import { trackControlStream } from './maintenance/control';
@@ -57,13 +57,13 @@ import { ControlHub } from "./control/hub";
 import { ControlLeases } from "./control/leases";
 import { startScrcpyControlStream } from "./control/scrcpy";
 import type { StartControlStream } from "./control/controlStream";
-import type { JobRepository } from "./store/jobRepository";
+import { IdempotencyConflict, type JobRepository } from "./store/jobRepository";
 import type { DeviceRepository } from "./store/deviceRepository";
 import type { UserRepository } from "./store/userRepository";
 import type { OrgRepository } from "./store/orgRepository";
 import type { OrgTokenRepository } from "./store/orgTokenRepository";
 import type { UserTokenRepository } from "./store/userTokenRepository";
-import type { StepRow } from "./store/rows";
+import type { JobRow, StepRow } from "./store/rows";
 import { toLegacyJob } from "./store/legacyView";
 
 export interface ServerDeps {
@@ -175,6 +175,35 @@ type UploadedFiles = {
   apk?: Express.Multer.File[];
   flowsArchive?: Express.Multer.File[];
 };
+
+/** Optional on POST /run; a random UUID (what clients should send) fits. */
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9-]{8,128}$/;
+
+function sha256File(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    fs.createReadStream(filePath)
+      .on('error', reject)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+/** What makes two submissions "the same request" for one Idempotency-Key.
+ * Built from an array of pairs so the key order is fixed regardless of how
+ * the values were assembled. Only the hash is stored, never the env values. */
+function submissionFingerprint(parts: {
+  flows: string[]; env: Record<string, string> | undefined; appId: string; appVersion: string | null;
+  requiredDeviceTags: string[]; isolation: IsolationMode; apkSha256: string; flowsArchiveSha256: string;
+}): string {
+  const env = parts.env === undefined ? null : Object.fromEntries(Object.entries(parts.env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const ordered = [
+    ['flows', parts.flows], ['env', env], ['appId', parts.appId], ['appVersion', parts.appVersion],
+    ['requiredDeviceTags', parts.requiredDeviceTags], ['isolation', parts.isolation],
+    ['apkSha256', parts.apkSha256], ['flowsArchiveSha256', parts.flowsArchiveSha256],
+  ];
+  return createHash('sha256').update(JSON.stringify(Object.fromEntries(ordered))).digest('hex');
+}
 
 function cleanupUploadedFiles(files: UploadedFiles | undefined): void {
   const paths = [files?.apk?.[0]?.path, files?.flowsArchive?.[0]?.path];
@@ -553,6 +582,13 @@ export function createServer(deps: ServerDeps): ServerHandle {
         const apkFile = files?.apk?.[0];
         const flowsArchiveFile = files?.flowsArchive?.[0];
 
+        const idempotencyKey = req.get('Idempotency-Key');
+        if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+          cleanupUploadedFiles(files);
+          res.status(400).json({ error: 'Idempotency-Key must be 8-128 letters, digits or hyphens' });
+          return;
+        }
+
         if (!apkFile) {
           cleanupUploadedFiles(files);
           res.status(400).json({ error: "apk file is required" });
@@ -650,6 +686,35 @@ export function createServer(deps: ServerDeps): ServerHandle {
           return;
         }
 
+        // The same submission's answer, whether it was created by this request
+        // or by an earlier attempt that carried the same key.
+        const accepted = (jobId: string) => res.status(202).json({
+          id: jobId,
+          status: "queued",
+          ...(isolation === 'per-flow' ? { warnings: [PER_FLOW_ISOLATION_WARNING] } : {}),
+        });
+        const keyReused = () => res.status(409).json({ error: 'Idempotency-Key was already used for a different submission' });
+
+        // Looked up after parsing (the fingerprint needs the uploads' hashes)
+        // but before the payload is prepared, so a retry publishes nothing.
+        let idempotency: { key: string; fingerprint: string } | undefined;
+        if (idempotencyKey !== undefined) {
+          const [apkSha256, flowsArchiveSha256] = await Promise.all([sha256File(apkFile.path), sha256File(flowsArchiveFile.path)]);
+          idempotency = {
+            key: idempotencyKey,
+            fingerprint: submissionFingerprint({
+              flows: flows as string[], env, appId, appVersion, requiredDeviceTags, isolation, apkSha256, flowsArchiveSha256,
+            }),
+          };
+          const existing = deps.repo.findJobByIdempotencyKey(req.org as string, idempotencyKey);
+          if (existing) {
+            cleanupUploadedFiles(files);
+            if (existing.fingerprint === idempotency.fingerprint) accepted(existing.id);
+            else keyReused();
+            return;
+          }
+        }
+
         preparedId = randomUUID();
         await jobInputs.save(preparedId, { appId, apkPath: apkFile.path, flowsArchivePath: flowsArchiveFile.path, env });
         // Entitlement may expire during APK parsing or durable input storage.
@@ -665,7 +730,22 @@ export function createServer(deps: ServerDeps): ServerHandle {
           res.status(403).json({error: 'Work-profile isolation requires an active Pro license', code: 'PRO_ISOLATION_REQUIRED'});
           return;
         }
-        const job = deps.repo.createJob(req.org as string, flows as string[], env, appId, appVersion, preparedId, requiredDeviceTags, isolation);
+        let job: JobRow;
+        try {
+          job = deps.repo.createJob(req.org as string, flows as string[], env, appId, appVersion, preparedId, requiredDeviceTags, isolation, idempotency);
+        } catch (err) {
+          if (!(err instanceof IdempotencyConflict) || !idempotency) throw err;
+          // Lost a concurrent race for this key: release this request's
+          // prepared payload exactly as the catch-all below would, then answer
+          // with the winner.
+          cleanupUploadedFiles(files);
+          await jobInputs.remove(preparedId).catch(() => log.error('failed to remove unqueued inputs'));
+          preparedId = undefined;
+          const winner = deps.repo.findJobByIdempotencyKey(req.org as string, idempotency.key);
+          if (winner && winner.fingerprint === idempotency.fingerprint) accepted(winner.id);
+          else keyReused();
+          return;
+        }
         recordJobSubmitted(req.org as string);
         filesOwnedByJob = true;
 
@@ -696,11 +776,7 @@ export function createServer(deps: ServerDeps): ServerHandle {
           });
         }
 
-        res.status(202).json({
-          id: job.id,
-          status: "queued",
-          ...(isolation === 'per-flow' ? { warnings: [PER_FLOW_ISOLATION_WARNING] } : {}),
-        });
+        accepted(job.id);
       } catch (err) {
         // Catch-all for anything unexpected thrown synchronously anywhere
         // above (e.g. deviceRepo.listEnrolled or repo.createJob hitting a
