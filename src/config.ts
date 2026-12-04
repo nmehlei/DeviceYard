@@ -104,7 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   // Optional. Same discipline as SESSION_SECRET: state the minimum and the
   // actual length, never the value.
-  const maintenanceToken = env.MAINTENANCE_TOKEN || undefined;
+  const maintenanceToken = env.MAINTENANCE_TOKEN?.trim() || undefined;
   if (maintenanceToken !== undefined && maintenanceToken.length < 32) {
     throw new Error(`MAINTENANCE_TOKEN must be at least 32 characters, got ${maintenanceToken.length}`);
   }

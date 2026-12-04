@@ -139,3 +139,17 @@ test("unset MAINTENANCE_TOKEN leaves maintenanceToken undefined", () => {
   expect(loadConfig(base as NodeJS.ProcessEnv).maintenanceToken).toBeUndefined();
   expect(loadConfig({ ...base, MAINTENANCE_TOKEN: "" } as NodeJS.ProcessEnv).maintenanceToken).toBeUndefined();
 });
+
+test("MAINTENANCE_TOKEN is trimmed; whitespace-only counts as unset", () => {
+  const token = "t".repeat(32);
+  expect(loadConfig({ ...base, MAINTENANCE_TOKEN: `  ${token}\n` } as NodeJS.ProcessEnv).maintenanceToken).toBe(token);
+  expect(loadConfig({ ...base, MAINTENANCE_TOKEN: "   \n" } as NodeJS.ProcessEnv).maintenanceToken).toBeUndefined();
+});
+
+test("MAINTENANCE_TOKEN under 32 characters after trimming is rejected without the value", () => {
+  const padded = `  ${"s".repeat(20)}${" ".repeat(20)}`;
+  let message = "";
+  try { loadConfig({ ...base, MAINTENANCE_TOKEN: padded } as NodeJS.ProcessEnv); } catch (e) { message = (e as Error).message; }
+  expect(message).toMatch(/at least 32 characters, got 20/);
+  expect(message).not.toContain("ssss");
+});
