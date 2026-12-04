@@ -6,7 +6,7 @@ import request from 'supertest';
 import {createServer, type ServerHandle} from '../../src/server';
 import {openDatabase, type Db} from '../../src/db/driver';
 import {migrate} from '../../src/db/migrations';
-import {JobRepository} from '../../src/store/jobRepository';
+import {IdempotencyConflict, JobRepository} from '../../src/store/jobRepository';
 import {DeviceRepository} from '../../src/store/deviceRepository';
 import {UserRepository} from '../../src/store/userRepository';
 import {OrgRepository} from '../../src/store/orgRepository';
@@ -18,15 +18,18 @@ const SESSION_SECRET = 'test-secret-at-least-32-characters-long';
 const token = randomBytes(24).toString('hex');
 
 let dir: string, db: Db, app: ServerHandle, jobs: JobRepository;
-/** When set, resolveAppId waits until this many submissions have reached it,
- * so concurrent requests have all passed the key lookup before any inserts. */
-let barrier: {expected: number; arrived: number; release: () => void; done: Promise<void>} | undefined;
 
-const makeBarrier = (expected: number) => {
-  let release!: () => void;
-  const done = new Promise<void>((resolve) => { release = resolve; });
-  barrier = {expected, arrived: 0, release, done};
+/** Forces the race: both requests' pre-insert key lookups miss, so whichever
+ * inserts second loses at createJob's unique index. The first two calls are
+ * always those two handler lookups (createJob only queries the key after a
+ * failed insert, which needs both requests past their lookup). Returns the
+ * createJob spy so a test can prove the IdempotencyConflict path ran. */
+const forceRace = () => {
+  jest.spyOn(jobs, 'findJobByIdempotencyKey').mockReturnValueOnce(undefined).mockReturnValueOnce(undefined);
+  return jest.spyOn(jobs, 'createJob');
 };
+const conflictThrows = (spy: jest.SpyInstance) =>
+  spy.mock.results.filter((r) => r.type === 'throw' && r.value instanceof IdempotencyConflict).length;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idempotent-run-'));
@@ -38,20 +41,12 @@ beforeEach(() => {
   const tokens = new OrgTokenRepository(db, key), pats = new UserTokenRepository(db, key);
   const user = users.create({username: 'admin', email: 'admin@example.com', password: randomBytes(16).toString('hex'), isAdmin: true});
   const org = orgs.create('test', [user.id]); tokens.create(org.id, 'test', token, user.id);
-  barrier = undefined;
   app = createServer({repo: jobs, deviceRepo: devices, userRepo: users, orgRepo: orgs, orgTokenRepo: tokens, userTokenRepo: pats,
     sessionSecret: SESSION_SECRET, deviceId: 'phone', dataDir: dir, uploadDir: path.join(dir, 'uploads'),
     scheduler: {submit: () => {}}, schedulerTickMs: 0, startControlStream: async () => fakeStream().stream,
-    resolveAppId: async () => {
-      if (barrier) {
-        barrier.arrived++;
-        if (barrier.arrived >= barrier.expected) barrier.release();
-        await barrier.done;
-      }
-      return {appId: 'example.app', appVersion: null};
-    }});
+    resolveAppId: async () => ({appId: 'example.app', appVersion: null})});
 });
-afterEach(async () => {app.scheduler.stop?.(); await app.control.close(); db.close(); fs.rmSync(dir, {recursive: true, force: true});});
+afterEach(async () => {jest.restoreAllMocks(); app.scheduler.stop?.(); await app.control.close(); db.close(); fs.rmSync(dir, {recursive: true, force: true});});
 
 const submit = (key?: string, flows = '["test"]', apk = 'fixture') => {
   const req = request(app).post('/run').set('Authorization', `Bearer ${token}`);
@@ -91,8 +86,9 @@ test('same key with a different body is 409', async () => {
 
 test('concurrent duplicates create one job', async () => {
   const key = randomUUID();
-  makeBarrier(2);
+  const createJob = forceRace();
   const [a, b] = await Promise.all([submit(key), submit(key)]);
+  expect(conflictThrows(createJob)).toBe(1);
   expect(a.status).toBe(202);
   expect(b.status).toBe(202);
   expect(a.body.id).toBe(b.body.id);
@@ -103,8 +99,9 @@ test('concurrent duplicates create one job', async () => {
 
 test('concurrent same key with different bodies', async () => {
   const key = randomUUID();
-  makeBarrier(2);
+  const createJob = forceRace();
   const responses = await Promise.all([submit(key), submit(key, '["other"]')]);
+  expect(conflictThrows(createJob)).toBe(1);
   const statuses = responses.map((r) => r.status).sort();
   expect(statuses).toEqual([202, 409]);
   const winner = responses.find((r) => r.status === 202)!;

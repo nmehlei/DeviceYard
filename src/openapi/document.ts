@@ -162,7 +162,7 @@ add("/run", OpenAPIV3_1.HttpMethods.POST, op("submitRun", "CI", "Queue a test ru
 }, { parameters: [{
   name: 'Idempotency-Key', in: 'header', required: false,
   schema: { type: 'string', pattern: '^[A-Za-z0-9-]{8,128}$' },
-  description: 'Optional retry key, unique per organisation (a random UUID is recommended). Repeating a submission with the same key and the same body and uploads answers the original job instead of creating another; the same key with a different submission is 409. The key stays bound to the job for as long as retention keeps it.',
+  description: 'Optional retry key, unique per organisation (a random UUID is recommended). Repeating a submission with the same key and the same body and uploads answers the original job instead of creating another; the same key with a different submission is 409. A replayed 202 reports status "queued" regardless of the current state of the job, so poll GET /run/{id} for its progress. The key stays bound to the job for as long as retention keeps it.',
 }], requestBody: { required: true, content: { "multipart/form-data": { schema: object({
   apk: { type: "string", format: "binary" }, flowsArchive: { type: "string", format: "binary" },
   flows: { type: "string", description: "JSON array of flow identifiers" },
