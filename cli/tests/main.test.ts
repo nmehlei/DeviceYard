@@ -1,3 +1,5 @@
+import http from "http";
+import type { AddressInfo } from "net";
 import { run, type Io } from "../src/main";
 import { KNOWN_OPTIONS } from "../src/args";
 import { EXIT_OK, EXIT_ERROR } from "../src/exit";
@@ -77,5 +79,29 @@ describe("run", () => {
     const { io: i, err } = io();
     expect(await run(["whoami"], i)).toBe(EXIT_ERROR);
     expect(err.join("\n")).toMatch(/--url/);
+  });
+
+  it("prints one stderr line per retry while the farm restarts", async () => {
+    let n = 0;
+    const server = http.createServer((_req, res) => {
+      n += 1;
+      if (n === 1) { res.writeHead(503); res.end("restarting"); return; }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("[]");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const { io: i, err } = io({
+        DEVICEYARD_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        DEVICEYARD_API_KEY: "s3cret-token",
+      });
+      await run(["list"], i);
+      const lines = err.filter((l) => l.startsWith("farm unavailable"));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/\(.*503.*\), retrying in 1s$/);
+      expect(err.join("\n")).not.toContain("s3cret-token");
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });

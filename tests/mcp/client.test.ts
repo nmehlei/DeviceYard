@@ -1,7 +1,10 @@
 // tests/mcp/client.test.ts
 import http from "http";
 import type { AddressInfo } from "net";
-import { createFarmClient, FarmError } from "../../src/mcp/client";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { createFarmClient, FarmError, retryDelays } from "../../src/mcp/client";
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void;
 
@@ -18,6 +21,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
+
+/** Retries are exercised in their own describe block; tests about the
+ * terminal error just need the loop to end quickly. Each skipped wait jumps a
+ * fake clock 100s, so the 5 minute budget is gone after a few attempts. */
+const fastFail = () => {
+  let clock = 0;
+  return { sleep: async () => { clock += 100000; }, now: () => clock };
+};
 
 const client = () => createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 2000 });
 
@@ -89,7 +100,7 @@ describe("getJson", () => {
   });
 
   it("maps a connection failure to kind 'unreachable' without leaking credentials", async () => {
-    const dead = createFarmClient({ farmUrl: "http://127.0.0.1:1", token: "s3cret", timeoutMs: 2000 });
+    const dead = createFarmClient({ farmUrl: "http://127.0.0.1:1", token: "s3cret", timeoutMs: 2000, ...fastFail() });
     const err = await dead.getJson("/api/jobs").catch((e) => e as FarmError);
     expect((err as FarmError).kind).toBe("unreachable");
     expect((err as FarmError).message).not.toContain("s3cret");
@@ -97,7 +108,7 @@ describe("getJson", () => {
 
   it("maps a slow response to kind 'timeout'", async () => {
     handler = () => { /* never respond */ };
-    const slow = createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 150 });
+    const slow = createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 150, ...fastFail() });
     const err = await slow.getJson("/api/jobs").catch((e) => e as FarmError);
     expect((err as FarmError).kind).toBe("timeout");
   });
@@ -107,7 +118,7 @@ describe("getJson", () => {
     // default: a stalled connection then outlives the pipeline's own job limit.
     handler = () => { /* never respond */ };
     const started = Date.now();
-    const err = await createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 60_000 })
+    const err = await createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 60_000, ...fastFail() })
       .getJson("/api/jobs/x", { timeoutMs: 150 })
       .catch((e) => e as FarmError);
     expect((err as FarmError).kind).toBe("timeout");
@@ -123,7 +134,7 @@ describe("getJson", () => {
       res.write('{"partial":');
       // body deliberately never completed, connection left open
     };
-    const slow = createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 200 });
+    const slow = createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 200, ...fastFail() });
     const err = await slow.getJson("/api/jobs").catch((e) => e as FarmError);
     expect(err).toBeInstanceOf(FarmError);
     expect((err as FarmError).kind).toBe("timeout");
@@ -209,7 +220,7 @@ describe("getBinary", () => {
       res.write(Buffer.alloc(8));
       // never finishes the declared 1024 bytes
     };
-    const slow = createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 200 });
+    const slow = createFarmClient({ farmUrl: baseUrl, token: "s3cret", timeoutMs: 200, ...fastFail() });
     const err = await slow.getBinary("/api/artifacts/1").catch((e) => e as FarmError);
     expect((err as FarmError).kind).toBe("timeout");
   });
@@ -280,5 +291,149 @@ describe("openEvents", () => {
     const frames: unknown[] = [];
     await client().openEvents("/api/jobs/x/events", (f) => frames.push(f), new AbortController().signal);
     expect(frames).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+});
+
+describe("retries through a farm restart", () => {
+  const retrying = (over: Record<string, unknown> = {}) => {
+    const waits: number[] = [];
+    const infos: Array<{ attempt: number; waitMs: number; reason: string }> = [];
+    let clock = 0;
+    const c = createFarmClient({
+      farmUrl: baseUrl, token: "s3cret", timeoutMs: 2000,
+      sleep: async (ms: number) => { waits.push(ms); clock += ms; },
+      now: () => clock,
+      onRetry: (i: { attempt: number; waitMs: number; reason: string }) => { infos.push(i); },
+      ...over,
+    } as never);
+    return { c, waits, infos, advance: (ms: number) => { clock += ms; } };
+  };
+
+  it("retryDelays is 1,2,4,8 then 15s forever", () => {
+    expect(retryDelays().slice(0, 7)).toEqual([1000, 2000, 4000, 8000, 15000, 15000, 15000]);
+  });
+
+  it("getJson retries 503 then succeeds", async () => {
+    let n = 0;
+    handler = (_req, res) => {
+      n += 1;
+      if (n === 1) { res.writeHead(503); res.end("restarting"); return; }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{\"ok\":true}");
+    };
+    const { c, infos } = retrying();
+    await expect(c.getJson("/api/jobs")).resolves.toEqual({ ok: true });
+    expect(n).toBe(2);
+    expect(infos).toHaveLength(1);
+    expect(infos[0].waitMs).toBe(1000);
+    expect(infos[0].attempt).toBe(1);
+    expect(JSON.stringify(infos)).not.toContain("s3cret");
+  });
+
+  it("getBinary retries 502 and 504", async () => {
+    let n = 0;
+    handler = (_req, res) => {
+      n += 1;
+      if (n <= 2) { res.writeHead(n === 1 ? 502 : 504); res.end(); return; }
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      res.end(Buffer.from([1, 2]));
+    };
+    const { c } = retrying();
+    expect((await c.getBinary("/a")).bytes.byteLength).toBe(2);
+    expect(n).toBe(3);
+  });
+
+  it("retries a refused connection", async () => {
+    const dead = http.createServer();
+    await new Promise<void>((r) => dead.listen(0, "127.0.0.1", r));
+    const port = (dead.address() as AddressInfo).port;
+    await new Promise<void>((r) => dead.close(() => r()));
+    const { c, infos } = retrying({ farmUrl: `http://127.0.0.1:${port}` });
+    const err = await c.getJson("/x").catch((e) => e as FarmError);
+    expect((err as FarmError).kind).toBe("unreachable");
+    expect(infos.length).toBeGreaterThan(3);
+  });
+
+  it("401 and 404 are not retried", async () => {
+    let n = 0;
+    handler = (_req, res) => { n += 1; res.writeHead(401); res.end("no"); };
+    const { c, infos } = retrying();
+    const err = await c.getJson("/x").catch((e) => e as FarmError);
+    expect((err as FarmError).kind).toBe("auth");
+    expect(n).toBe(1);
+    expect(infos).toHaveLength(0);
+  });
+
+  it("postForm repeats the same Idempotency-Key", async () => {
+    const keys: Array<string | undefined> = [];
+    handler = (req, res) => {
+      keys.push(req.headers["idempotency-key"] as string | undefined);
+      req.resume();
+      req.on("end", () => {
+        if (keys.length < 3) { res.writeHead(502); res.end(); return; }
+        res.writeHead(202, { "Content-Type": "application/json" });
+        res.end("{\"id\":\"j\",\"status\":\"queued\"}");
+      });
+    };
+    const { c } = retrying();
+    await c.postForm("/run", new FormData());
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set(keys).size).toBe(1);
+    keys.length = 0;
+    await c.postForm("/run", new FormData());
+    expect(keys[0]).toBeDefined();
+  });
+
+  it("postForm resends the full body after a 502", async () => {
+    const lengths: number[] = [];
+    handler = (req, res) => {
+      let size = 0;
+      req.on("data", (d) => { size += d.length; });
+      req.on("end", () => {
+        lengths.push(size);
+        if (lengths.length === 1) { res.writeHead(502); res.end(); return; }
+        res.writeHead(202, { "Content-Type": "application/json" });
+        res.end("{\"id\":\"j\",\"status\":\"queued\"}");
+      });
+    };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "retry-"));
+    try {
+      const file = path.join(dir, "a.apk");
+      fs.writeFileSync(file, Buffer.alloc(50000, 7));
+      const form = new FormData();
+      form.set("apk", await fs.openAsBlob(file), "a.apk");
+      form.set("flows", "[\"x\"]");
+      const { c } = retrying();
+      await c.postForm("/run", form);
+      expect(lengths).toHaveLength(2);
+      expect(lengths[0]).toBe(lengths[1]);
+      expect(lengths[0]).toBeGreaterThan(50000);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives up after 5 minutes with the same FarmError", async () => {
+    handler = (_req, res) => { res.writeHead(503); res.end("down"); };
+    const { c, waits } = retrying();
+    const err = await c.getJson("/x").catch((e) => e as FarmError);
+    expect(err).toBeInstanceOf(FarmError);
+    expect((err as FarmError).kind).toBe("server");
+    expect((err as FarmError).status).toBe(503);
+    expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(300000);
+    expect(waits.slice(0, 6)).toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
+  });
+
+  it("slow attempts count against the deadline", async () => {
+    let advance: (ms: number) => void = () => undefined;
+    handler = () => { advance(298949); /* then hang until the client times out */ };
+    const r = retrying({ timeoutMs: 100 });
+    advance = r.advance;
+    const err = await r.c.getJson("/x").catch((e) => e as FarmError);
+    expect((err as FarmError).kind).toBe("timeout");
+    // second attempt had only 300000 - (298949 + 1000) = 51ms left
+    expect((err as FarmError).message).toContain("51ms");
+    expect(r.waits).toEqual([1000]);
   });
 });

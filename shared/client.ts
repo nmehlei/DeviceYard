@@ -1,4 +1,5 @@
-import { safeUrl, redactToken, type FarmClientConfig } from "./config";
+import { randomUUID } from "crypto";
+import { safeUrl, redactToken, type FarmClientConfig, type RetryInfo } from "./config";
 import type { RunResponse } from "./apiTypes";
 
 export type FarmErrorKind = "auth" | "not_found" | "unreachable" | "server" | "timeout";
@@ -38,6 +39,25 @@ export interface RequestOptions {
    * ask again (a poll loop) wants a stalled request to fail fast rather than
    * inherit a default sized for a slow upload. */
   timeoutMs?: number;
+  /** Also told about each retry of this one call (in addition to the
+   * client-wide `config.onRetry`). */
+  onRetry?: (info: RetryInfo) => void;
+}
+
+/** Total budget for one request, attempts and waits together. */
+export const RETRY_DEADLINE_MS = 300000;
+
+/** Backoff between attempts: 1, 2, 4, 8 s, then every 15 s. Long enough to
+ * outlast RETRY_DEADLINE_MS, which is what actually ends the loop. */
+export function retryDelays(): number[] {
+  return [1000, 2000, 4000, 8000, ...Array<number>(30).fill(15000)];
+}
+
+/** What a restarting farm looks like from outside: nothing listening,
+ * a dropped socket, a stall, or the reverse proxy's 502/503/504. */
+function isRetryable(err: FarmError): boolean {
+  if (err.kind === "unreachable" || err.kind === "timeout") return true;
+  return err.kind === "server" && (err.status === 502 || err.status === 503 || err.status === 504);
 }
 
 export interface FarmClient {
@@ -45,7 +65,7 @@ export interface FarmClient {
   /** `range` is a hint, not a contract: a server free to ignore it answers
    * 200 with the whole body, which is why the result says which happened. */
   getBinary(path: string, range?: ByteRange): Promise<BinaryBody>;
-  postForm(path: string, form: FormData): Promise<RunResponse>;
+  postForm(path: string, form: FormData, opts?: RequestOptions): Promise<RunResponse>;
   openEvents(path: string, onFrame: (data: unknown) => void, signal: AbortSignal): Promise<void>;
 }
 
@@ -142,6 +162,46 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
     }
   };
 
+  const sleep = config.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = config.now ?? (() => Date.now());
+
+  /** Runs one request, retrying while the farm looks like it is restarting.
+   * The deadline is absolute: every attempt's timeout is capped by what is
+   * left of it and a wait that would cross it is never started, so a request
+   * cannot outlive RETRY_DEADLINE_MS however slow each attempt is. */
+  const withRetry = async <T>(
+    path: string,
+    run: (signal: AbortSignal) => Promise<T>,
+    timeoutMs = config.timeoutMs,
+    onRetry?: (info: RetryInfo) => void,
+  ): Promise<T> => {
+    const deadline = now() + RETRY_DEADLINE_MS;
+    const delays = retryDelays();
+    let previous: FarmError | undefined;
+    for (let attempt = 0; ; attempt++) {
+      const budget = Math.max(1, Math.min(timeoutMs, deadline - now()));
+      try {
+        return await withTimeout(path, run, budget);
+      } catch (caught) {
+        let err = caught;
+        // An attempt cut short only by the deadline says less about the farm
+        // than the real answer before it (a 503, a refused connection), so
+        // that one is what the caller gets.
+        if (err instanceof FarmError && err.kind === "timeout" && budget < timeoutMs
+            && previous && previous.kind !== "timeout") {
+          err = previous;
+        }
+        const waitMs = delays[Math.min(attempt, delays.length - 1)];
+        if (!(err instanceof FarmError) || err !== caught || !isRetryable(err) || now() + waitMs > deadline) throw err;
+        previous = err;
+        const info: RetryInfo = { attempt: attempt + 1, waitMs, reason: err.message };
+        config.onRetry?.(info);
+        onRetry?.(info);
+        await sleep(waitMs);
+      }
+    }
+  };
+
   const headers = (): Record<string, string> => {
     const h: Record<string, string> = { Authorization: `Bearer ${config.token}` };
     // Only sent for a personal access token. An org token resolves its org
@@ -153,15 +213,15 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
 
   return {
     async getJson<T>(path: string, opts?: RequestOptions): Promise<T> {
-      return withTimeout(path, async (signal) => {
+      return withRetry(path, async (signal) => {
         const res = await fetch(url(path), { headers: headers(), signal });
         await check(res, path);
         return parseJson<T>(await res.text(), path);
-      }, opts?.timeoutMs);
+      }, opts?.timeoutMs, opts?.onRetry);
     },
 
     async getBinary(path, range) {
-      return withTimeout(path, async (signal) => {
+      return withRetry(path, async (signal) => {
         const requestHeaders: Record<string, string> = { ...headers() };
         if (range) requestHeaders.Range = `bytes=${range.start}-${range.end ?? ""}`;
         const res = await fetch(url(path), { headers: requestHeaders, signal });
@@ -181,12 +241,21 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
       });
     },
 
-    async postForm(path, form) {
-      return withTimeout(path, async (signal) => {
-        const res = await fetch(url(path), { method: "POST", headers: headers(), body: form, signal });
+    async postForm(path, form, opts) {
+      // One key per call, reused by every retry: if the farm accepted the
+      // first attempt but the response was lost in the restart, the repeat
+      // returns that job instead of queueing a second run.
+      const idempotencyKey = randomUUID();
+      return withRetry(path, async (signal) => {
+        const res = await fetch(url(path), {
+          method: "POST",
+          headers: { ...headers(), "Idempotency-Key": idempotencyKey },
+          body: form,
+          signal,
+        });
         await check(res, path);
         return parseJson<RunResponse>(await res.text(), path);
-      });
+      }, opts?.timeoutMs, opts?.onRetry);
     },
 
     async openEvents(path, onFrame, signal) {

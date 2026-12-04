@@ -11,8 +11,21 @@ export interface FarmEnvConfig {
  * produce this: the token comes from a CredentialStore (an org token from
  * the environment, or a personal one from the credentials file), and each
  * consumer's entrypoint is what composes the two. */
+export interface RetryInfo {
+  /** 1 for the first retry. */
+  attempt: number;
+  waitMs: number;
+  /** Already redacted; safe to print. */
+  reason: string;
+}
+
 export interface FarmClientConfig extends FarmEnvConfig {
   token: string;
+  /** Called before each wait while a request rides through a farm restart. */
+  onRetry?: (info: RetryInfo) => void;
+  /** Test seams for the retry loop. */
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
 }
 
 export const DEFAULT_TIMEOUT_MS = 900000;
