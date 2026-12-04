@@ -272,9 +272,11 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE jobs ADD COLUMN isolation TEXT NOT NULL DEFAULT 'disabled' CHECK(isolation IN ('disabled','per-job','per-flow'));
    ALTER TABLE flow_runs ADD COLUMN profile_ms INTEGER;
    ALTER TABLE devices ADD COLUMN isolation_capable INTEGER CHECK(isolation_capable IN (0,1));`,
+  `ALTER TABLE maintenance_settings ADD COLUMN requested_by TEXT CHECK(requested_by IN ('maintenance-service','user'));
+   UPDATE maintenance_settings SET requested_by = 'user' WHERE requested = 1;`,
 ];
 
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 export function migrate(db: Db): number {
   const row = db.get<{ user_version: number }>("PRAGMA user_version");

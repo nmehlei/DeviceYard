@@ -224,8 +224,8 @@ test("migration 10 adds reset_policy defaulting to app-only", () => {
   expect(inserted?.reset_policy).toBe("app-only");
 });
 
-test("SCHEMA_VERSION is 15", () => {
-  expect(SCHEMA_VERSION).toBe(15);
+test("SCHEMA_VERSION is 16", () => {
+  expect(SCHEMA_VERSION).toBe(16);
 });
 
 test('migration 14 preserves populated version 13 jobs as unconstrained', () => {
@@ -235,10 +235,20 @@ test('migration 14 preserves populated version 13 jobs as unconstrained', () => 
   db.exec("ALTER TABLE jobs DROP COLUMN isolation");
   db.exec("ALTER TABLE flow_runs DROP COLUMN profile_ms");
   db.exec("ALTER TABLE devices DROP COLUMN isolation_capable");
+  db.exec("ALTER TABLE maintenance_settings DROP COLUMN requested_by");
   db.exec("PRAGMA user_version = 13");
   db.run("INSERT INTO devices (id,label,is_active,added_at) VALUES ('phone','Phone',1,1)");
   db.run("INSERT INTO jobs (id,org,status,created_at) VALUES ('queued','org','queued',1)");
   migrate(db);
   expect(db.get<{tags_json:string}>("SELECT tags_json FROM devices WHERE id='phone'")?.tags_json).toBe('[]');
   expect(db.get<{required_device_tags_json:string}>("SELECT required_device_tags_json FROM jobs WHERE id='queued'")?.required_device_tags_json).toBe('[]');
+});
+
+test("migration 16 marks an existing maintenance request as user-owned", () => {
+  migrate(db);
+  db.exec("ALTER TABLE maintenance_settings DROP COLUMN requested_by");
+  db.exec("UPDATE maintenance_settings SET requested = 1");
+  db.exec("PRAGMA user_version = 15");
+  migrate(db);
+  expect(db.get<{ requested_by: string | null }>("SELECT requested_by FROM maintenance_settings")?.requested_by).toBe("user");
 });

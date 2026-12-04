@@ -74,7 +74,9 @@ test("token reads version and edition", async () => {
 
 test("token can reach PUT /api/admin/maintenance past the allowlist", async () => {
   const res = await request(makeApp(MT)).put("/api/admin/maintenance").set(bearer(MT)).send({ requested: true });
-  expect(res.body?.error).not.toBe(NOT_ALLOWED);
+  expect(res.status).toBe(200);
+  expect(res.body.requested).toBe(true);
+  expect(res.body.requestedBy).toBe("maintenance-service");
 });
 
 test("token cannot reach other routes", async () => {
@@ -82,6 +84,7 @@ test("token cannot reach other routes", async () => {
   for (const [method, url] of [["get", "/api/jobs"], ["post", "/run"], ["get", "/api/me/orgs"], ["get", "/api/admin/users"]] as const) {
     const res = await request(app)[method](url).set(bearer(MT));
     expect([method, url, res.status]).toEqual([method, url, 403]);
+    expect([method, url, res.body.error]).toEqual([method, url, NOT_ALLOWED]);
   }
 });
 
@@ -100,13 +103,14 @@ test("unset or empty token is never accepted", async () => {
   const app = makeApp(undefined);
   expect((await request(app).get("/api/maintenance").set("Authorization", "Bearer ")).status).toBe(401);
   const res = await request(app).get("/api/maintenance").set("Authorization", "Bearer x");
-  expect(res.status).not.toBe(200);
-  expect([401, 403]).toContain(res.status);
+  expect(res.status).toBe(403);
+  expect(res.body.error).toBe("invalid token");
 });
 
 test("wrong token is rejected", async () => {
   const res = await request(makeApp(MT)).get("/api/maintenance").set(bearer(MT + "x"));
-  expect([401, 403]).toContain(res.status);
+  expect(res.status).toBe(403);
+  expect(res.body.error).toBe("invalid token");
 });
 
 test.each([[MT], [undefined]])("org token still reads maintenance and version without X-Org-Id (maintenanceToken=%s)", async (configured) => {

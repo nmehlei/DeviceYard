@@ -173,6 +173,8 @@ function toStep(record: StepRecord): StepRow {
   };
 }
 
+export type MaintenanceOwner = 'maintenance-service' | 'user';
+
 export class JobRepository {
   constructor(
     private readonly db: Db,
@@ -460,8 +462,22 @@ export class JobRepository {
     return won ? this.getJob(won.id) : undefined;
   }
 
-  isMaintenanceRequested(): boolean { return this.db.get<{ requested: number }>('SELECT requested FROM maintenance_settings WHERE singleton=1')?.requested === 1; }
-  setMaintenanceRequested(requested: boolean): void { this.db.run('UPDATE maintenance_settings SET requested=? WHERE singleton=1', requested ? 1 : 0); }
+  maintenance(): { requested: boolean; requestedBy: MaintenanceOwner | null } {
+    const row = this.db.get<{ requested: number; requested_by: MaintenanceOwner | null }>('SELECT requested, requested_by FROM maintenance_settings WHERE singleton=1');
+    const requested = row?.requested === 1;
+    return { requested, requestedBy: requested ? row?.requested_by ?? 'user' : null };
+  }
+  /** Owner-aware switch; each rule is a single conditional UPDATE. A user always wins; the
+   * maintenance service may only take a free window or end its own. */
+  setMaintenance(requested: boolean, by: MaintenanceOwner): 'ok' | 'conflict' {
+    const sql = by === 'user'
+      ? 'UPDATE maintenance_settings SET requested=?, requested_by=? WHERE singleton=1 RETURNING singleton'
+      : requested
+        ? "UPDATE maintenance_settings SET requested=?, requested_by=? WHERE singleton=1 AND (requested=0 OR requested_by='maintenance-service') RETURNING singleton"
+        : "UPDATE maintenance_settings SET requested=?, requested_by=? WHERE singleton=1 AND requested=1 AND requested_by='maintenance-service' RETURNING singleton";
+    const won = this.db.get<{ singleton: number }>(sql, requested ? 1 : 0, requested ? by : null);
+    return won ? 'ok' : 'conflict';
+  }
 
   /** The job claimNextQueued would take next - same ORDER BY, so the answer
    * never disagrees with what the scheduler actually does. Used to decide
