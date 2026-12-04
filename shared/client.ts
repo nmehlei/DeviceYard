@@ -166,20 +166,22 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
   const now = config.now ?? (() => Date.now());
 
   /** Runs one request, retrying while the farm looks like it is restarting.
-   * The deadline is absolute: every attempt's timeout is capped by what is
-   * left of it and a wait that would cross it is never started, so a request
-   * cannot outlive RETRY_DEADLINE_MS however slow each attempt is. */
+   * The budget bounds the RETRY phase, not the first attempt: that one keeps
+   * the full configured timeout (a slow upload may legitimately take longer
+   * than 5 minutes). The absolute deadline starts at the first retryable
+   * failure; every later attempt's timeout is capped by what is left of it
+   * and a wait that would cross it is never started. */
   const withRetry = async <T>(
     path: string,
     run: (signal: AbortSignal) => Promise<T>,
     timeoutMs = config.timeoutMs,
     onRetry?: (info: RetryInfo) => void,
   ): Promise<T> => {
-    const deadline = now() + RETRY_DEADLINE_MS;
+    let deadline: number | undefined;
     const delays = retryDelays();
     let previous: FarmError | undefined;
     for (let attempt = 0; ; attempt++) {
-      const budget = Math.max(1, Math.min(timeoutMs, deadline - now()));
+      const budget = deadline === undefined ? timeoutMs : Math.max(1, Math.min(timeoutMs, deadline - now()));
       try {
         return await withTimeout(path, run, budget);
       } catch (caught) {
@@ -192,6 +194,7 @@ export function createFarmClient(config: FarmClientConfig, orgId?: number): Farm
           err = previous;
         }
         const waitMs = delays[Math.min(attempt, delays.length - 1)];
+        if (deadline === undefined) deadline = now() + RETRY_DEADLINE_MS;
         if (!(err instanceof FarmError) || err !== caught || !isRetryable(err) || now() + waitMs > deadline) throw err;
         previous = err;
         const info: RetryInfo = { attempt: attempt + 1, waitMs, reason: err.message };

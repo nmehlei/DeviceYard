@@ -306,7 +306,7 @@ describe("retries through a farm restart", () => {
       onRetry: (i: { attempt: number; waitMs: number; reason: string }) => { infos.push(i); },
       ...over,
     } as never);
-    return { c, waits, infos, advance: (ms: number) => { clock += ms; } };
+    return { c, waits, infos, clock: () => clock, advance: (ms: number) => { clock += ms; } };
   };
 
   it("retryDelays is 1,2,4,8 then 15s forever", () => {
@@ -380,9 +380,12 @@ describe("retries through a farm restart", () => {
     expect(keys).toHaveLength(3);
     expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
     expect(new Set(keys).size).toBe(1);
+    const firstKey = keys[0];
     keys.length = 0;
     await c.postForm("/run", new FormData());
-    expect(keys[0]).toBeDefined();
+    expect(keys.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(keys).size).toBe(1);
+    expect(keys[0]).not.toBe(firstKey);
   });
 
   it("postForm resends the full body after a 502", async () => {
@@ -425,15 +428,39 @@ describe("retries through a farm restart", () => {
     expect(waits.slice(0, 6)).toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
   });
 
-  it("slow attempts count against the deadline", async () => {
+  it("slow attempts count against the deadline, which starts at the first failure", async () => {
+    let clockNow = (): number => 0;
     let advance: (ms: number) => void = () => undefined;
-    handler = () => { advance(298949); /* then hang until the client times out */ };
+    let n = 0;
+    let firstFailureAt = -1;
+    handler = (_req, res) => {
+      n += 1;
+      if (n === 1) { firstFailureAt = clockNow(); res.writeHead(503); res.end(); return; }
+      // later attempts hang; only attempt 2 consumes budget, leaving 51ms
+      if (n === 2) advance(296949);
+    };
     const r = retrying({ timeoutMs: 100 });
     advance = r.advance;
+    clockNow = r.clock;
     const err = await r.c.getJson("/x").catch((e) => e as FarmError);
     expect((err as FarmError).kind).toBe("timeout");
-    // second attempt had only 300000 - (298949 + 1000) = 51ms left
+    // attempt 3 had only 300000 - (296949 + 1000 + 2000) = 51ms left
     expect((err as FarmError).message).toContain("51ms");
-    expect(r.waits).toEqual([1000]);
+    expect(n).toBe(3);
+    expect(r.clock()).toBeLessThanOrEqual(firstFailureAt + 300000);
+    expect(r.waits).toEqual([1000, 2000]);
+  });
+
+  it("does not abort a first attempt that takes longer than the retry budget", async () => {
+    let advance: (ms: number) => void = () => undefined;
+    handler = (_req, res) => {
+      advance(400000);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{\"ok\":true}");
+    };
+    const r = retrying({ timeoutMs: 2000 });
+    advance = r.advance;
+    await expect(r.c.getJson("/x")).resolves.toEqual({ ok: true });
+    expect(r.infos).toHaveLength(0);
   });
 });
