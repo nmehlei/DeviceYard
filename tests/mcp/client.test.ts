@@ -451,6 +451,33 @@ describe("retries through a farm restart", () => {
     expect(r.waits).toEqual([1000, 2000]);
   });
 
+  it("bounds attempt 0 by the full timeout and later attempts by the remaining budget", async () => {
+    const spy = jest.spyOn(global, "setTimeout");
+    try {
+      let n = 0;
+      let advance: (ms: number) => void = () => undefined;
+      handler = (_req, res) => {
+        n += 1;
+        if (n === 1) { advance(50000); res.writeHead(503); res.end(); return; }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end("{}");
+      };
+      const r = retrying({ timeoutMs: 900000 });
+      advance = r.advance;
+      await r.c.getJson("/x");
+      const attemptDelays = spy.mock.calls.map((c) => c[1]).filter((d) => typeof d === "number" && d >= 100000);
+      // failure at fake T=50000, wait 1000, so 300000 - 1000 remain
+      expect(attemptDelays).toEqual([900000, 299000]);
+
+      spy.mockClear();
+      n = 1; // next request succeeds straight away
+      await r.c.getJson("/x", { timeoutMs: 777777 });
+      expect(spy.mock.calls.map((c) => c[1]).filter((d) => d === 777777)).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("does not abort a first attempt that takes longer than the retry budget", async () => {
     let advance: (ms: number) => void = () => undefined;
     handler = (_req, res) => {
