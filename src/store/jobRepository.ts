@@ -494,6 +494,8 @@ export class JobRepository {
     const requested = row?.requested === 1;
     return { requested, requestedBy: requested ? row?.requested_by ?? 'user' : null };
   }
+  /** @deprecated Use `maintenance().requested`; kept so the Pro scheduler keeps compiling. Read-only: there is no setter. */
+  isMaintenanceRequested(): boolean { return this.maintenance().requested; }
   /** Owner-aware switch; each rule is a single conditional UPDATE. A user always wins; the
    * maintenance service may only take a free window or end its own. */
   setMaintenance(requested: boolean, by: MaintenanceOwner): 'ok' | 'conflict' {
