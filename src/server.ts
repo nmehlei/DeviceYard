@@ -28,7 +28,7 @@ import { Scheduler } from "./scheduler";
 import type { EditionFactory, EditionRuntime } from './editions/runtime';
 import type { SchedulerHandle, SchedulerDeps } from './editions/scheduler';
 import { editionRoutes } from './api/editions';
-import { attachUserFromCookie, attachPatUser, requireAuth } from "./auth";
+import { attachUserFromCookie, attachPatUser, requireAuth, maintenanceTokenGuard } from "./auth";
 import { sessionRoutes } from "./api/session";
 import { meRoutes } from "./api/me";
 import { jobRoutes } from "./api/jobs";
@@ -76,6 +76,8 @@ export interface ServerDeps {
    * until there is a real sessions table.
    */
   sessionSecret: string;
+  /** Deployment-issued maintenance token (config.maintenanceToken); optional. */
+  maintenanceToken?: string;
   /** Seeds the devices table's first row on first-ever boot (DeviceRepository.seedIfEmpty)
    * - after that, which device jobs run against comes from the table's active row, not this
    * value. Kept required so a fresh DATA_DIR still starts usable without a manual step. */
@@ -189,7 +191,7 @@ function cleanupUploadedFiles(files: UploadedFiles | undefined): void {
 export function createServer(deps: ServerDeps): ServerHandle {
   const app = express() as ServerHandle;
 
-  const auth = requireAuth(deps.orgTokenRepo, deps.orgRepo);
+  const auth = requireAuth(deps.orgTokenRepo, deps.orgRepo, deps.maintenanceToken);
   const events = deps.events ?? new JobEvents();
 
   // Live view. Frames come from `screencap`, never an encoder: that is what
@@ -211,6 +213,7 @@ export function createServer(deps: ServerDeps): ServerHandle {
   // a person from the cookie if one is present, which GET /api/session (and
   // `auth` itself, for the cookie path) both depend on having already run.
   app.use(express.json());
+  app.use(maintenanceTokenGuard(deps.maintenanceToken));
   app.use(attachUserFromCookie(deps.userRepo, deps.sessionSecret));
   app.use(attachPatUser(deps.userTokenRepo));
   // Public by design: this contains contract metadata only, and clients need

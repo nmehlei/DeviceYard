@@ -15,5 +15,8 @@ declare module "express-serve-static-core" {
      * and a PAT must not reach them (spec D-2). Any route that wants a
      * person's full powers checks userId and will correctly reject a PAT. */
     patUserId?: number;
+    /** Set only for a request authenticated by the deployment-issued
+     * maintenance token. Carries no org, userId or isAdmin. */
+    maintenanceService?: boolean;
   }
 }
