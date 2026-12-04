@@ -13,17 +13,17 @@ beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maintenance-'));
 afterEach(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 test('maintenance guards atomic claims and survives reopening the database', () => {
   const first = repo.createJob('org', ['flow']);
-  gate.setRequested(true); gate.setRequested(true);
+  gate.setRequested(true, 'user'); gate.setRequested(true, 'user');
   expect(repo.claimNextQueued('phone')).toBeUndefined();
   db.close(); db = openDatabase(path.join(dir, 'db')); repo = new JobRepository(db); gate = new MaintenanceCoordinator(repo);
   expect(gate.snapshot().state).toBe('ready'); expect(repo.claimNextQueued('phone')).toBeUndefined();
-  gate.setRequested(false); expect(repo.claimNextQueued('phone')?.id).toBe(first.id);
+  gate.setRequested(false, 'user'); expect(repo.claimNextQueued('phone')?.id).toBe(first.id);
 });
 test('readiness includes job cleanup after the row becomes terminal', async () => {
   const job = repo.createJob('org', ['flow']); repo.claimNextQueued('phone');
   let finish!: () => void;
   const running = gate.trackClaimedJob(job.id, () => new Promise<void>(resolve => { finish = resolve; }));
-  gate.setRequested(true);
+  gate.setRequested(true, 'user');
   expect(gate.snapshot()).toMatchObject({ state: 'draining', runningJobs: 1 });
   repo.finishJob(job.id, 'done');
   expect(gate.snapshot()).toMatchObject({ state: 'draining', runningJobs: 1 });
@@ -31,9 +31,9 @@ test('readiness includes job cleanup after the row becomes terminal', async () =
 });
 test('operations and streams drain independently and release idempotently even across resume', () => {
   const release = gate.acquire('operation')!, stream = gate.acquire('stream')!;
-  gate.setRequested(true); expect(gate.acquire('operation')).toBeUndefined();
+  gate.setRequested(true, 'user'); expect(gate.acquire('operation')).toBeUndefined();
   expect(gate.snapshot()).toMatchObject({ state: 'draining', activeOperations: 1, activeStreams: 1 });
-  gate.setRequested(false); gate.setRequested(true); release(); release();
+  gate.setRequested(false, 'user'); gate.setRequested(true, 'user'); release(); release();
   expect(gate.snapshot().state).toBe('draining'); stream(); expect(gate.snapshot().state).toBe('ready');
 });
 test('an online probe finishing after enable cannot claim queued work', async () => {
@@ -42,7 +42,7 @@ test('an online probe finishing after enable cannot claim queued work', async ()
   const job = repo.createJob('org', ['flow']);
   const scheduler = new SingleDeviceScheduler({ repo, deviceRepo: devices, tickMs: 0,
     isDeviceOnline: () => new Promise(resolve => { answer = resolve; }), runJob: async () => {} });
-  scheduler.dispatch(); gate.setRequested(true); answer(true);
+  scheduler.dispatch(); gate.setRequested(true, 'user'); answer(true);
   await new Promise(resolve => setImmediate(resolve));
   expect(repo.getJob(job.id)?.status).toBe('queued');
   const probe = jest.fn(async () => true);

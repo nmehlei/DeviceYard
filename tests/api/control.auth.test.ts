@@ -114,9 +114,9 @@ test("refuses an unauthenticated upgrade with 401", async () => {
 });
 
 test('maintenance rejects an admin upgrade and resume permits it again', async () => {
-  maintenance.setRequested(true);
+  maintenance.setRequested(true, 'user');
   expect(await connect('/api/devices/dev-1/control', cookieFor(adminId))).toEqual({ opened: false, status: 503 });
-  maintenance.setRequested(false);
+  maintenance.setRequested(false, 'user');
   expect(await connect('/api/devices/dev-1/control', cookieFor(adminId))).toEqual({ opened: true });
 });
 

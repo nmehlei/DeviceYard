@@ -24,7 +24,7 @@ export class MaintenanceCoordinator {
   onChange(listener: (requested: boolean) => void): () => void {
     this.listeners.add(listener); return () => { this.listeners.delete(listener); };
   }
-  setRequested(requested: boolean, by: MaintenanceOwner = 'user'): 'ok' | 'conflict' {
+  setRequested(requested: boolean, by: MaintenanceOwner): 'ok' | 'conflict' {
     const before = this.requested;
     const result = this.repo.setMaintenance(requested, by);
     if (result === 'ok' && before !== requested) for (const listener of this.listeners) listener(requested);
