@@ -50,6 +50,14 @@ describe("checkVersion", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("asks without retries, so startup never waits out a farm restart", async () => {
+    let seen: unknown;
+    await checkVersion(fakeClient({
+      getJson: (async (_p: string, opts?: unknown) => { seen = opts; return { version: "1.2.3" }; }) as never,
+    }), "1.2.3", () => undefined);
+    expect(seen).toMatchObject({ retry: false });
+  });
+
   it("never throws when the farm is unreachable", async () => {
     const warnings: string[] = [];
     await expect(checkVersion(fakeClient({
