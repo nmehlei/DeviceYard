@@ -45,6 +45,7 @@ Create an environment file outside the checkout, for example
 | `ADMIN_PASSWORD` | A strong unique password from your password manager. |
 | `SESSION_SECRET` | A securely generated random value of at least 32 characters. |
 | `TOKEN_ENCRYPTION_KEY` | A securely generated value of exactly 64 hexadecimal characters. |
+| `MAINTENANCE_TOKEN` | Optional. A securely generated value of at least 32 characters, scoped to maintenance only, for the host updater. |
 | `PORT` | `8080`, or another available port. |
 
 Use Node's environment-file format: one `NAME=value` entry per line, without

@@ -14,6 +14,12 @@ export interface Io {
   env: NodeJS.ProcessEnv;
 }
 
+/** One stderr line per retry, so a CI log shows why a step is slow while the
+ * farm restarts. The reason comes from FarmError and is already redacted. */
+function retryNotice(io: Io): (info: { waitMs: number; reason: string }) => void {
+  return ({ waitMs, reason }) => io.err(`farm unavailable (${reason}), retrying in ${Math.round(waitMs / 1000)}s`);
+}
+
 export const KNOWN_COMMANDS = [
   "cloud",
   "status",
@@ -121,7 +127,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const opts = parseCloud(rest);
       const conn = resolveConnection(opts, io.env, undefined, { requireOrg: true });
       const client = createFarmClient(
-        { farmUrl: conn.farmUrl, timeoutMs: conn.timeoutMs, token: conn.token },
+        { farmUrl: conn.farmUrl, timeoutMs: conn.timeoutMs, token: conn.token, onRetry: retryNotice(io) },
         conn.orgId,
       );
       return await runCloud(opts, conn, { client, io, now: () => Date.now() });
@@ -151,7 +157,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const opts = parseRead(rest);
       const conn = resolveConnection(opts, io.env, undefined, { requireOrg: true });
       const client = createFarmClient(
-        { farmUrl: conn.farmUrl, timeoutMs: conn.timeoutMs, token: conn.token },
+        { farmUrl: conn.farmUrl, timeoutMs: conn.timeoutMs, token: conn.token, onRetry: retryNotice(io) },
         conn.orgId,
       );
       if (command === "status") return await runStatus(requireJobId(opts, "status"), client, io);

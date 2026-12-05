@@ -43,3 +43,12 @@ describe("createJob with env", () => {
     expect(repo.getJob(job.id)!.envJson).not.toContain("sk-supersecret");
   });
 });
+
+describe("isMaintenanceRequested (deprecated alias for Pro)", () => {
+  it("mirrors maintenance().requested", () => {
+    expect(repo.isMaintenanceRequested()).toBe(false);
+    repo.setMaintenance(true, "user");
+    expect(repo.isMaintenanceRequested()).toBe(repo.maintenance().requested);
+    expect(repo.isMaintenanceRequested()).toBe(true);
+  });
+});

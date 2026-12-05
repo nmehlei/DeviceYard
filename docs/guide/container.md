@@ -53,6 +53,7 @@ Create a private env file outside the checkout, readable only by its owner
 - `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`: initial administrator.
 - `SESSION_SECRET`: at least 32 characters, generated securely.
 - `TOKEN_ENCRYPTION_KEY`: exactly 64 hexadecimal characters, generated securely.
+- `MAINTENANCE_TOKEN` (optional): at least 32 characters, maintenance-scoped, for the host updater.
 
 See [operating](operating.md) for additional settings. Generate credentials
 with your password manager or secret manager. Keep the encryption key stable

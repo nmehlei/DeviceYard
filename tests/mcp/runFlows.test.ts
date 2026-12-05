@@ -87,6 +87,20 @@ describe("run_flows upload", () => {
     expect(text).toMatch(/wait_for_job/);
   });
 
+  it("notes in the result how often the farm had to be retried", async () => {
+    const text = async (retries: number) => {
+      const result = await runFlows(fakeClient({
+        postForm: async (_p, _f, opts) => {
+          for (let i = 1; i <= retries; i++) opts?.onRetry?.({ attempt: i, waitMs: 1000, reason: "503" });
+          return { id: "job-9", status: "queued" };
+        },
+      }), { apkPath: apk, flows: ["map"], e2eDir: e2e });
+      return (result.content[0] as { text: string }).text;
+    };
+    expect(await text(3)).toContain("Retried 3 times while the farm restarted.");
+    expect(await text(0)).not.toContain("Retried");
+  });
+
   it("produces a real gzip archive from e2eDir", async () => {
     // Read the blob's bytes inside the fake postForm, while the temp
     // archive still exists - mirroring what a real fetch() does (it reads

@@ -173,6 +173,17 @@ function toStep(record: StepRecord): StepRow {
   };
 }
 
+export type MaintenanceOwner = 'maintenance-service' | 'user';
+
+/** Thrown by createJob when another job in the same org already holds the
+ * idempotency key - the loser of a concurrent submission race. */
+export class IdempotencyConflict extends Error {
+  override readonly name = 'IdempotencyConflict';
+  constructor(readonly existingJobId: string) {
+    super('a job with this idempotency key already exists');
+  }
+}
+
 export class JobRepository {
   constructor(
     private readonly db: Db,
@@ -187,7 +198,8 @@ export class JobRepository {
     appVersion?: string | null,
     preparedId?: string,
     requiredDeviceTags: string[] = [],
-    isolation: IsolationMode = 'disabled'
+    isolation: IsolationMode = 'disabled',
+    idempotency?: { key: string; fingerprint: string }
   ): JobRow {
     const createdAt = this.now();
     const id = preparedId ?? `${createdAt}-${Math.random().toString(36).slice(2, 8)}`;
@@ -198,7 +210,7 @@ export class JobRepository {
     this.db.exec("BEGIN");
     try {
       this.db.run(
-        "INSERT INTO jobs (id, org, status, created_at, env_json, app_id, app_version, required_device_tags_json, isolation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO jobs (id, org, status, created_at, env_json, app_id, app_version, required_device_tags_json, isolation, idempotency_key, idempotency_fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         org,
         "queued",
@@ -207,7 +219,9 @@ export class JobRepository {
         appId ?? null,
         appVersion ?? null,
         tagsJson,
-        isolationMode
+        isolationMode,
+        idempotency?.key ?? null,
+        idempotency?.fingerprint ?? null
       );
 
       const names = [...SETUP_STEPS.map((name) => ({ kind: "setup", name })), ...flows.map((name) => ({ kind: "flow", name }))];
@@ -225,12 +239,27 @@ export class JobRepository {
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");
+      // Identified by state, not by the driver's error text: if a different
+      // job now holds this (org, key), the insert lost to it.
+      if (idempotency) {
+        const existing = this.findJobByIdempotencyKey(org, idempotency.key);
+        if (existing && existing.id !== id) throw new IdempotencyConflict(existing.id);
+      }
       throw err;
     }
 
     const job = this.getJob(id);
     if (!job) throw new Error(`job ${id} vanished immediately after insert`);
     return job;
+  }
+
+  findJobByIdempotencyKey(org: string, key: string): { id: string; fingerprint: string } | undefined {
+    const row = this.db.get<{ id: string; idempotency_fingerprint: string | null }>(
+      "SELECT id, idempotency_fingerprint FROM jobs WHERE org = ? AND idempotency_key = ?",
+      org,
+      key
+    );
+    return row ? { id: row.id, fingerprint: row.idempotency_fingerprint ?? '' } : undefined;
   }
 
   getJob(id: string): JobRow | undefined {
@@ -460,8 +489,24 @@ export class JobRepository {
     return won ? this.getJob(won.id) : undefined;
   }
 
-  isMaintenanceRequested(): boolean { return this.db.get<{ requested: number }>('SELECT requested FROM maintenance_settings WHERE singleton=1')?.requested === 1; }
-  setMaintenanceRequested(requested: boolean): void { this.db.run('UPDATE maintenance_settings SET requested=? WHERE singleton=1', requested ? 1 : 0); }
+  maintenance(): { requested: boolean; requestedBy: MaintenanceOwner | null } {
+    const row = this.db.get<{ requested: number; requested_by: MaintenanceOwner | null }>('SELECT requested, requested_by FROM maintenance_settings WHERE singleton=1');
+    const requested = row?.requested === 1;
+    return { requested, requestedBy: requested ? row?.requested_by ?? 'user' : null };
+  }
+  /** @deprecated Use `maintenance().requested`; kept so the Pro scheduler keeps compiling. Read-only: there is no setter. */
+  isMaintenanceRequested(): boolean { return this.maintenance().requested; }
+  /** Owner-aware switch; each rule is a single conditional UPDATE. A user always wins; the
+   * maintenance service may only take a free window or end its own. */
+  setMaintenance(requested: boolean, by: MaintenanceOwner): 'ok' | 'conflict' {
+    const sql = by === 'user'
+      ? 'UPDATE maintenance_settings SET requested=?, requested_by=? WHERE singleton=1 RETURNING singleton'
+      : requested
+        ? "UPDATE maintenance_settings SET requested=?, requested_by=? WHERE singleton=1 AND (requested=0 OR requested_by='maintenance-service') RETURNING singleton"
+        : "UPDATE maintenance_settings SET requested=?, requested_by=? WHERE singleton=1 AND requested=1 AND requested_by='maintenance-service' RETURNING singleton";
+    const won = this.db.get<{ singleton: number }>(sql, requested ? 1 : 0, requested ? by : null);
+    return won ? 'ok' : 'conflict';
+  }
 
   /** The job claimNextQueued would take next - same ORDER BY, so the answer
    * never disagrees with what the scheduler actually does. Used to decide

@@ -32,9 +32,9 @@ test('requirements and audited tags survive restart; Community skips constrained
 });
 test('selected claims are atomic and honor maintenance, enrollment and busy devices', () => {
   const a = jobs.createJob('org',['a']); const b = jobs.createJob('org',['b']);
-  jobs.setMaintenanceRequested(true);
+  jobs.setMaintenance(true, "user");
   expect(jobs.claimQueuedJob(a.id,'phone')).toBeUndefined();
-  jobs.setMaintenanceRequested(false); devices.disable('phone');
+  jobs.setMaintenance(false, "user"); devices.disable('phone');
   expect(jobs.claimQueuedJob(a.id,'phone')).toBeUndefined();
   devices.enable('phone'); expect(jobs.claimQueuedJob(a.id,'phone')?.id).toBe(a.id);
   expect(jobs.claimQueuedJob(a.id,'phone')).toBeUndefined();

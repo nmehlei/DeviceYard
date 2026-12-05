@@ -160,6 +160,7 @@ export function bootstrap(env: NodeJS.ProcessEnv = process.env, editionFactory?:
     uploadDir: config.uploadDir,
     dataDir: config.dataDir,
     sessionSecret: config.sessionSecret,
+    maintenanceToken: config.maintenanceToken,
     controlFrameIntervalMs: config.controlFrameIntervalMs,
     publicDir: path.join(__dirname, "public"),
     repo,

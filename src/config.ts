@@ -17,6 +17,9 @@ export interface Config {
    * device, not this number, is what bounds the effective rate. */
   controlFrameIntervalMs: number;
   notification: NotificationConfig;
+  /** Deployment-issued token for the host-side updater; see requireAuth.
+   * Undefined when MAINTENANCE_TOKEN is unset or empty (token auth off). */
+  maintenanceToken: string | undefined;
 }
 
 /** Job history and artifacts live here. Deliberately outside the deploy
@@ -99,7 +102,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  // Optional. Same discipline as SESSION_SECRET: state the minimum and the
+  // actual length, never the value.
+  const maintenanceToken = env.MAINTENANCE_TOKEN?.trim() || undefined;
+  if (maintenanceToken !== undefined && maintenanceToken.length < 32) {
+    throw new Error(`MAINTENANCE_TOKEN must be at least 32 characters, got ${maintenanceToken.length}`);
+  }
+
   return {
+    maintenanceToken,
     tokensByOrg,
     deviceId,
     controlFrameIntervalMs,

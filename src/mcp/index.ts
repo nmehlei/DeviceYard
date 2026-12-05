@@ -70,7 +70,7 @@ export async function checkVersion(
 ): Promise<void> {
   if (localVersion === "unknown") return;
   try {
-    const remote = await client.getJson<VersionResponse>("/api/version");
+    const remote = await client.getJson<VersionResponse>("/api/version", { retry: false });
     if (remote.version && remote.version !== "unknown" && remote.version !== localVersion) {
       const howTo = credentialKind === "org"
         ? `Re-download it: curl -fsSL -H "Authorization: Bearer $MOBILE_FARM_TOKEN" ` +

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "crypto";
 import type { RequestHandler } from "express";
 import { SESSION_COOKIE, verifySession } from "./session";
 import type { UserRepository } from "./store/userRepository";
@@ -12,6 +13,52 @@ function readCookie(header: string | undefined, name: string): string | undefine
     if (key === name) return rest.join("=");
   }
   return undefined;
+}
+
+/**
+ * The only requests a deployment-issued maintenance token may make: what a
+ * host-side updater needs to switch maintenance on/off and to check the
+ * running version/edition. Everything else answers 403 to that token.
+ */
+export const MAINTENANCE_ROUTES: ReadonlyArray<[method: string, path: string]> = [
+  ["GET", "/api/maintenance"],
+  ["PUT", "/api/admin/maintenance"],
+  ["GET", "/api/version"],
+  ["GET", "/api/edition"],
+];
+
+/**
+ * True only when `configured` is a non-empty string and the Authorization
+ * header carries exactly it as a Bearer token. Compared in constant time on
+ * equal-length buffers; a length mismatch is simply false.
+ */
+export function isMaintenanceToken(header: string | undefined, configured: string | undefined): boolean {
+  if (!configured || !header) return false;
+  const [scheme, presented] = header.split(" ");
+  if (scheme !== "Bearer" || !presented) return false;
+  const a = Buffer.from(presented);
+  const b = Buffer.from(configured);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function isAllowedMaintenanceRoute(method: string, path: string): boolean {
+  return MAINTENANCE_ROUTES.some(([m, p]) => m === method && p === path);
+}
+
+/**
+ * Mounted early, before the routes that sit outside requireAuth (session,
+ * /api/me/*, notifications): a maintenance token must get a clear 403 there
+ * too instead of falling through to those routes' own "login required".
+ * Allowed routes pass on to requireAuth, which does the authentication.
+ */
+export function maintenanceTokenGuard(maintenanceToken: string | undefined): RequestHandler {
+  return (req, res, next) => {
+    if (isMaintenanceToken(req.header("authorization"), maintenanceToken) && !isAllowedMaintenanceRoute(req.method, req.path)) {
+      res.status(403).json({ error: "maintenance token not allowed here" });
+      return;
+    }
+    next();
+  };
 }
 
 /**
@@ -83,8 +130,29 @@ export function attachPatUser(userTokenRepo: UserTokenRepository): RequestHandle
  * why this header exists instead of restructuring every job/artifact
  * route's URL.
  */
-export function requireAuth(orgTokenRepo: OrgTokenRepository, orgRepo: OrgRepository): RequestHandler {
+export function requireAuth(
+  orgTokenRepo: OrgTokenRepository,
+  orgRepo: OrgRepository,
+  maintenanceToken?: string
+): RequestHandler {
   return (req, res, next) => {
+    // The maintenance token is checked first, from the Authorization header
+    // only (never ?token=), and is scoped to MAINTENANCE_ROUTES. It carries no
+    // org and no identity: a request authenticated this way is neither a
+    // person nor a CI credential.
+    if (isMaintenanceToken(req.header("authorization"), maintenanceToken)) {
+      if (!isAllowedMaintenanceRoute(req.method, req.path)) {
+        res.status(403).json({ error: "maintenance token not allowed here" });
+        return;
+      }
+      delete req.userId;
+      delete req.isAdmin;
+      delete req.org;
+      req.maintenanceService = true;
+      next();
+      return;
+    }
+
     const header = req.header("authorization") ?? "";
     const [scheme, headerToken] = header.split(" ");
 

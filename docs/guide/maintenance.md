@@ -71,7 +71,16 @@ checks for the HTTP service remain available while the farm is paused.
 Authenticated clients can read `GET /api/maintenance`. Administrators can set
 `PUT /api/admin/maintenance` with `{"requested":true}` or `{"requested":false}`.
 The response includes `state` (`normal`, `draining`, `ready`), `requested`,
-`runningJobs`, `activeOperations`, and `activeStreams`.
+`requestedBy`, `runningJobs`, `activeOperations`, and `activeStreams`.
+
+`requestedBy` is `"maintenance-service"`, `"user"`, or `null` (maintenance off).
+
+The optional `MAINTENANCE_TOKEN` may read maintenance and set it through the
+same endpoints (plus `GET /api/version` and `GET /api/edition`), and nothing
+else. It may only open a window while maintenance is off (or already its own),
+and may only release its own window; anything else answers 409. An
+administrator switching maintenance on takes the window over, and an
+administrator resuming ends any window, including the updater's mid-update.
 
 Docker on Linux remains experimental pending physical-device validation. See
 [container installation](container.md); native/systemd remains recommended for

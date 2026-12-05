@@ -37,7 +37,7 @@ test('a queued upload executes after the server and database reopen without its 
   try {
     expect((await request(app).get('/api/maintenance')).status).toBe(401);
     expect((await request(app).put('/api/admin/maintenance').send({ requested: true })).status).toBe(401);
-    app.maintenance.setRequested(true);
+    app.maintenance.setRequested(true, 'user');
     const submitted = await request(app).post('/run').set('Authorization', 'Bearer queue-test-token')
       .field('flows', '["test"]').field('env', '{"E2E_LABEL":"restart-value"}')
       .attach('apk', Buffer.from('apk-content'), 'test.apk').attach('flowsArchive', archive);
@@ -57,7 +57,7 @@ test('a queued upload executes after the server and database reopen without its 
     await new Promise(resolve => setImmediate(resolve));
     expect(stores.repo.getJob(submitted.body.id)?.status).toBe('queued');
     expect(app.maintenance.snapshot().state).toBe('ready');
-    app.maintenance.setRequested(false);
+    app.maintenance.setRequested(false, 'user');
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline && ['queued', 'running'].includes(stores.repo.getJob(submitted.body.id)!.status))
       await new Promise(resolve => setTimeout(resolve, 20));
@@ -68,7 +68,7 @@ test('a queued upload executes after the server and database reopen without its 
     try {
       // A terminal job row precedes asynchronous input cleanup. Drain the
       // tracked operation before closing its database or deleting its files.
-      app.maintenance.setRequested(true);
+      app.maintenance.setRequested(true, 'user');
       const deadline = Date.now() + 10000;
       while (app.maintenance.snapshot().state !== 'ready' && Date.now() < deadline)
         await new Promise(resolve => setTimeout(resolve, 20));

@@ -77,11 +77,15 @@ export async function runFlows(client: FarmClient, args: RunFlowsArgs): Promise<
     }
     form.set("flows", JSON.stringify(args.flows));
 
-    const run = await client.postForm("/run", form);
+    let retries = 0;
+    const run = await client.postForm("/run", form, { onRetry: () => { retries += 1; } });
+    const retryNote = retries > 0
+      ? `\nRetried ${retries} times while the farm restarted.`
+      : "";
     return textResult(
       `queued job ${run.id} (status ${run.status}) with ${args.flows.length} flow(s).\n` +
       `Each device runs one job at a time, but the farm dispatches across the whole pool. ` +
-      `Call wait_for_job with jobId "${run.id}" to follow it, or get_job for a one-shot look.`,
+      `Call wait_for_job with jobId "${run.id}" to follow it, or get_job for a one-shot look.` + retryNote,
     );
   } catch (err) {
     if (err instanceof ArgError) return errorResult(err.message);
