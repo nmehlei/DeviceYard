@@ -27,8 +27,15 @@ farm or interfere with running jobs. See [operating](docs/guide/operating.md)
 and [maintenance](docs/guide/maintenance.md).
 
 Keep guides aligned with behavior. Preserve third-party attribution and record
-the origin and hashes of any new binary fixture. First-party contributions are
-covered by the repository's AGPL-3.0-only licence.
+the origin and hashes of any new binary fixture.
+
+Contributions need a signed [Contributor Licence Agreement](CLA.md). CodeBakery
+also ships Community code inside the proprietary DeviceYard Pro, which AGPL alone
+does not allow, so the CLA grants CodeBakery the rights to do that. You keep your
+copyright. CLA Assistant asks you to sign on your first pull request; contributions
+on behalf of an employer also need the entity fields described in the CLA. The
+project stays AGPL-3.0-only for everyone. Use of the names DeviceYard and
+CodeBakery is described in [TRADEMARKS.md](TRADEMARKS.md).
 
 Report security issues privately as described in [SECURITY.md](SECURITY.md).
 

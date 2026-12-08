@@ -126,5 +126,7 @@ posting sensitive details in an issue. For Pro subscriptions, contact
 First-party Community code is licensed under [AGPL-3.0-only](LICENSE).
 Third-party components retain their own licences; see [third-party notices](THIRD_PARTY_NOTICES.md)
 and [test-fixture attribution](tests/fixtures/README.md). Pro is separately licensed.
+The licence does not cover the names DeviceYard and CodeBakery; see [names and trademarks](TRADEMARKS.md).
+Contributions need a signed [Contributor Licence Agreement](CLA.md).
 
 Built by [CodeBakery](https://codebakery.net), independent software made in Germany.
