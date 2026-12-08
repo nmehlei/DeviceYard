@@ -31,11 +31,12 @@ the origin and hashes of any new binary fixture.
 
 Contributions need a signed [Contributor Licence Agreement](CLA.md). CodeBakery
 also ships Community code inside the proprietary DeviceYard Pro, which AGPL alone
-does not allow. The CLA therefore lets CodeBakery use and sublicense your
-contributions and license them under other terms, including proprietary ones, for
-example in DeviceYard Pro. You keep your copyright. Every Community release that
-contains your contributions stays available under AGPL-3.0-only, and CodeBakery
-keeps publishing DeviceYard Community under AGPL-3.0-only. CLA Assistant asks you
+does not allow. The CLA therefore lets CodeBakery use, modify, distribute and
+sublicense your contributions, and license them under other terms, including
+proprietary ones, for example in DeviceYard Pro. It also includes a patent licence.
+You keep your copyright. Every Community release that contains your contributions
+is, and stays, licensed under AGPL-3.0-only, and CodeBakery keeps publishing
+DeviceYard Community under that licence. CLA Assistant asks you
 to sign on your first pull request; contributions on behalf of an employer also
 need the entity fields described in the CLA. Use of the names DeviceYard and
 CodeBakery is described in [TRADEMARKS.md](TRADEMARKS.md).

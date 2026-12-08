@@ -107,7 +107,7 @@ For CI authentication and project layout, see the [CLI guide](docs/guide/cli.md)
 | Build a Linux container locally | [Docker guide](docs/guide/container.md) |
 
 Docker is an optional Linux deployment path. Physical USB acceptance is still
-pending. Prebuilt linux/amd64 images are published at `ghcr.io/nmehlei/deviceyard`;
+pending. Prebuilt images (linux/amd64 only) are published at `ghcr.io/nmehlei/deviceyard`;
 see the [Docker guide](docs/guide/container.md). Docker Desktop does not provide
 the same USB access as Linux Docker Engine. These limits do not affect running
 Community from source on a native host.
@@ -126,7 +126,7 @@ posting sensitive details in an issue. For Pro subscriptions, contact
 
 First-party Community code is licensed under [AGPL-3.0-only](LICENSE).
 DeviceYard Community stays open source: CodeBakery keeps publishing it under
-AGPL-3.0-only, and every release stays available under that licence.
+AGPL-3.0-only, and every release published under that licence stays under it.
 Third-party components retain their own licences; see [third-party notices](THIRD_PARTY_NOTICES.md)
 and [test-fixture attribution](tests/fixtures/README.md). Pro is separately licensed.
 The licence does not cover the names DeviceYard and CodeBakery; see [names and trademarks](TRADEMARKS.md).
