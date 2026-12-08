@@ -45,11 +45,14 @@ stages:
           - script: node --test ci/native/version.test.cjs ci/native/git-version.test.cjs ci/release/notes.test.cjs ci/release/check-archive.test.cjs ci/release/publish.test.cjs ci/release/downloads-index.test.cjs ci/container/validate-config.test.cjs ci/container/smoke.test.cjs
             displayName: Test Community native version selection and release tooling
           - script: |
-              # Best effort: credentials are not persisted; the check itself fails clearly if origin/main is missing.
-              git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || true
-              node ci/release/notes.cjs check origin/main HEAD
+              # Every build fetches it: tests/legal.test.ts (run by "Test server and CLI" below) checks
+              # legal/versions.json against origin/main and fails if origin/main is missing.
+              # Credentials are not persisted; the repository is public.
+              git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+            displayName: Fetch current origin/main
+          - script: node ci/release/notes.cjs check origin/main HEAD
             displayName: Require a release-note fragment
-            condition: eq(variables['Build.Reason'], 'PullRequest')
+            condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
           - script: node ci/native/version.cjs
             name: selectVersion
             displayName: Select Community native archive version
