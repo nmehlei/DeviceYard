@@ -81,7 +81,7 @@ The rights granted under this Agreement pass to every legal successor of CodeBak
 
 ## Entity contributions
 
-If you contribute as an employee of, or on behalf of, a company or other organisation (the "entity"), the entity signs this Agreement as well. The entity then grants CodeBakery every right and confirmation in this Agreement for the Contributions that its designated employees submit, and "you" means the entity for those Contributions.
+If you contribute as an employee of, or on behalf of, a company or other organisation (the "entity"), the entity signs this Agreement as well. The entity then grants CodeBakery every right and confirmation in this Agreement for the Contributions that its designated employees submit, and, for the entity's signature, "you" means the entity for those Contributions; an employee's own signature applies to them as "you" in their own name.
 
 The authorised signatory signs with their own GitHub account. If that is not practical, write to hello@codebakery.net.
 
