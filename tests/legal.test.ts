@@ -72,6 +72,16 @@ describe("CLA.md", () => {
     expect(text).toContain("patent");
   });
 
+  test.each([
+    "including proprietary licence terms",
+    "(§ 31a UrhG)",
+    "(§§ 32 and 32a UrhG) remain unaffected",
+    "(§ 41 UrhG)",
+    "Nothing in this Agreement limits the rights that AGPL-3.0-only grants anyone.",
+  ])("contains the clause %s", (phrase) => {
+    expect(cla().replace(/\s+/g, " ")).toContain(phrase);
+  });
+
   test("has the entity addendum", () => {
     expect(cla()).toMatch(/^## Entity contributions$/m);
   });
@@ -84,6 +94,14 @@ describe("CLA.md", () => {
 describe("TRADEMARKS.md", () => {
   test("says the names are not registered", () => {
     expect(read("TRADEMARKS.md")).toContain("not registered");
+  });
+
+  test.each([
+    "(§ 5 (2) MarkenG)",
+    "(§ 5 (3) MarkenG)",
+    "This notice does not limit anything AGPL-3.0-only allows you to do with the code.",
+  ])("contains the clause %s", (phrase) => {
+    expect(read("TRADEMARKS.md").replace(/\s+/g, " ")).toContain(phrase);
   });
 });
 

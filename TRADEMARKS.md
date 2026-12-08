@@ -24,17 +24,20 @@ You do not need to ask us to:
 - refer to DeviceYard or CodeBakery truthfully, for example in articles, reviews, talks, tutorials, comparisons and documentation;
 - say truthfully that your product works with DeviceYard, or that your software is based on DeviceYard Community, as long as its own name makes clear that it is a different product;
 - redistribute unmodified DeviceYard Community under its name;
+- modify DeviceYard Community for your own use or your organisation's internal use and keep the name, as long as you do not offer the modified build to others under the name;
+- distribute builds that change only packaging, configuration or security fixes under the name, if you say they are modified;
+- keep technical identifiers in the code (package, file, environment-variable and API names); renaming is needed only for the name under which you present and publish a fork;
 - keep the copyright, licence and attribution notices that name DeviceYard or CodeBakery, as AGPL-3.0-only requires.
 
 ## What you may not do
 
 Without our written permission, you may not:
 
-- call a fork or a modified build of DeviceYard "DeviceYard", or give it a name, logo, domain or package name that is confusingly similar to DeviceYard or CodeBakery;
+- offer a fork or a modified build to others under the name "DeviceYard", or under a name, logo or domain that is confusingly similar to DeviceYard or CodeBakery;
 - present your product or service so that it suggests that CodeBakery makes, endorses, sponsors or supports it, or is affiliated with you;
 - use CodeBakery as the name of your business or product in the software field.
 
-If you modify DeviceYard Community and share the result, give it your own name and state that it is based on DeviceYard Community.
+If you offer a modified build of DeviceYard Community to others, other than one allowed above under the name, give it your own name and state that it is based on DeviceYard Community.
 
 ## Questions and permission
 

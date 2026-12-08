@@ -15,7 +15,7 @@ The contributor is the person who signs this Agreement and, where that person si
 ## Definitions
 
 - "Project" means DeviceYard Community, maintained in the repository https://github.com/nmehlei/DeviceYard, and every product that CodeBakery builds from it, including DeviceYard Pro.
-- "Contribution" means any work of authorship, including code, documentation, tests, images and other material, that you submit to the Project, for example as a pull request, a patch, an issue comment containing code, or a commit, and that you do not mark in writing as "Not a Contribution" when you submit it.
+- "Contribution" means any work of authorship, including code, documentation, tests, images and other material, that you submit to the Project, for example as a pull request, a patch, an issue comment containing code, or a commit, and that you do not mark in text form, for example by e-mail to hello@codebakery.net, as "Not a Contribution" when you submit it.
 - "Submit" means sending the work to CodeBakery or to the Project's repository, issue tracker or other channels CodeBakery runs for the Project, for the purpose of discussing or improving the Project.
 
 ## Licence
@@ -40,7 +40,7 @@ A Contribution that CodeBakery publishes in Community is available to everyone u
 
 You grant CodeBakery, and everyone who receives the Project from CodeBakery or under a sublicence from it, a non-exclusive, worldwide, royalty-free and, except as stated in this section, irrevocable patent licence to make, have made, use, offer to sell, sell, import and otherwise transfer your Contributions and the Project. The licence covers only those patent claims that you can license and that are necessarily infringed by your Contribution alone or by its combination with the Project as it stood when you submitted it.
 
-If anyone starts patent litigation, including a cross-claim or counterclaim, alleging that the Project or a Contribution in it infringes a patent, every patent licence that this Agreement grants to that person or entity for that Project ends on the date the litigation is filed.
+If anyone starts patent litigation, including a cross-claim or counterclaim, alleging that the Project or a Contribution in it infringes a patent, every patent licence that this Agreement grants to that person or entity for the Project ends on the date the litigation is filed.
 
 ## Your confirmations
 
@@ -63,7 +63,7 @@ You consent to the Project's naming practice (§ 13 UrhG): your authorship is re
 
 ## Remuneration
 
-You grant the licences in this Agreement free of charge. Your statutory claims to equitable remuneration (§§ 32 and 32a UrhG) remain unaffected as far as the law does not allow them to be excluded.
+You grant the licences in this Agreement free of charge. Your statutory claims to equitable remuneration (§§ 32 and 32a UrhG) remain unaffected.
 
 ## Use of Contributions
 
@@ -73,7 +73,7 @@ The licence is non-exclusive, so the right of recall for non-use (§ 41 UrhG) do
 
 ## No warranty
 
-You provide your Contributions free of charge and as they are, without any warranty about their quality or fitness for a purpose. You are liable only for intent and gross negligence, as the law provides for gifts (§ 521 BGB, applied by analogy), and for the accuracy of your confirmations. You are not obliged to provide support for your Contributions.
+You provide your Contributions free of charge and as they are, without any warranty about their quality or fitness for a purpose. You are liable only for intent and gross negligence, as the law provides for gifts (§§ 521 and 523 BGB, applied by analogy). This also applies to your confirmations above. You are not obliged to provide support for your Contributions.
 
 ## Legal successors
 
@@ -83,6 +83,8 @@ The rights granted under this Agreement pass to every legal successor of CodeBak
 
 If you contribute as an employee of, or on behalf of, a company or other organisation (the "entity"), the entity signs this Agreement as well. The entity then grants CodeBakery every right and confirmation in this Agreement for the Contributions that its designated employees submit, and "you" means the entity for those Contributions.
 
+The authorised signatory signs with their own GitHub account. If that is not practical, write to hello@codebakery.net.
+
 When signing for an entity, the authorised signatory fills in these fields:
 
 - entity name: the full legal name of the entity;
@@ -91,11 +93,11 @@ When signing for an entity, the authorised signatory fills in these fields:
 
 The entity tells CodeBakery at hello@codebakery.net when it adds or removes designated employees. A removal applies to Contributions submitted after CodeBakery receives the notice; rights in earlier Contributions remain.
 
-Each designated employee also signs this Agreement with their own GitHub account and gives the same entity name, so that their Contributions can be matched to the entity.
+Each designated employee also signs this Agreement with their own GitHub account and gives the entity name only to show whom they contribute for. That signature does not bind the entity. With it, the employee grants the rights in this Agreement in their own name, as far as they hold any rights in their Contributions.
 
 ## Signing
 
-You sign this Agreement through the CLA Assistant service on GitHub, when CLA Assistant asks you to on your first pull request to the Project. Your signature applies to all Contributions you have submitted to the Project and all Contributions you submit later, until you tell CodeBakery in writing that it no longer applies to future Contributions. Rights in Contributions submitted before that notice remain.
+You sign this Agreement through the CLA Assistant service on GitHub, when CLA Assistant asks you to on your first pull request to the Project. Your signature applies to all Contributions you have submitted to the Project and all Contributions you submit later, until you tell CodeBakery in text form, for example by e-mail to hello@codebakery.net, that it no longer applies to future Contributions. Rights in Contributions submitted before that notice remain.
 
 CLA Assistant records your GitHub user name, the time of signing, the version of this Agreement you signed and, for an entity, the fields above. Our privacy notice at https://deviceyard.codebakery.net/legal/privacy/ explains how this data is processed.
 
