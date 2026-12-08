@@ -934,7 +934,7 @@ export function createServer(deps: ServerDeps): ServerHandle {
   // /api/* request, turning an unauthenticated GET /api/jobs into this 404
   // instead of letting it reach the auth-guarded API routers and return
   // 401 as it should. Verified with a dedicated test (tests/server.test.ts).
-  app.get(/^\/(?!api(\/|$)|openapi\.json$|api-docs$).*$/, (_req, res) => {
+  app.get(/^\/(?!api(?:\/|$)|openapi\.json$|api-docs$).*$/, (_req, res) => {
     res.status(404).sendFile(path.join(publicDir, "404.html"));
   });
 

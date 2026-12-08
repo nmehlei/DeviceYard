@@ -6,6 +6,3 @@ dist/
 .superpowers/
 .worktrees/
 .edition-builds/
-
-# Pinned shellcheck fetched by ci/lint.sh
-.lint-cache/
