@@ -11,6 +11,8 @@ export const NUISANCE_PACKAGES = [
   "com.osp.app.signin", // Samsung account — "account policies updated"
   "com.samsung.android.scloud", // Samsung Cloud sync prompts
   "com.sec.android.app.samsungapps", // Galaxy Store update nags
+  "com.wssyncmldm", // Samsung software update (FOTA) client
+  "com.sec.android.soagent", // Samsung software update agent
 ];
 
 /**

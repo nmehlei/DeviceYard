@@ -213,6 +213,8 @@ reverted?" - in particular, the read-back test must fail if step 6 is removed.
 
 - Auto-applying the setting anywhere (D-1).
 - Any check other than `adb-auth-timeout` and `adb-install-verification`.
+  (Addendum: `ota-auto-update` was added later under D-2, for system update
+  screens interrupting runs. Its effect on Samsung devices is unconfirmed.)
 - Disabling Play Protect as a whole (`package_verifier_enable`).
 - Recovering an already-`unauthorized` device remotely (not possible without root).
 - The runner bugs found in the same incident (install inheriting the 15-minute

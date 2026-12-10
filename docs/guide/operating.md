@@ -69,9 +69,9 @@ Registration performs no adb calls of its own; it just records the serial.
 
 ### Required device settings
 
-Two Developer Options settings must be set on every farm device. The
-dashboard checks both on every poll and shows a warning on the device card
-when either is wrong; an admin can fix it there with **Fix** (recorded in the
+Three Developer Options settings must be set on every farm device. The
+dashboard checks them on every poll and shows a warning on the device card
+when one is wrong; an admin can fix it there with **Fix** (recorded in the
 device's activity log as `setup_fix`). A bar below the navigation repeats the
 warning on every page and links to that card; anyone who decides not to apply
 the setting can hide it with **Hide** (remembered per browser, per device and
@@ -82,6 +82,16 @@ changes them on its own.
 |---|---|---|
 | USB debugging approval expires | **Disable adb authorization timeout** - ON | `adb shell settings put global adb_allowed_connection_time 0` |
 | Play Protect verifies adb installs | **Verify apps over USB** - OFF | `adb shell settings put global verifier_verify_adb_installs 0` |
+| System updates install automatically | **Auto update system** - OFF | `adb shell settings put global ota_disable_automatic_update 1` |
+
+**Why automatic system updates matter.** A Samsung device that updates itself
+puts update and restart screens over the app under test, which fails the run.
+The per-job cleanup also force-stops the Samsung update apps before every job,
+whether or not the setting is applied, which can delay their update checks on a
+busy farm. Neither measure is confirmed on a device to stop those screens:
+Samsung's updater may ignore the setting. Install system updates (including
+security patches) by hand. To undo the setting:
+`adb shell settings put global ota_disable_automatic_update 0`.
 
 **Why the authorization timeout matters.** Android 11+ drops an "Always allow
 from this computer" grant once its last recorded connection is 7 days old. A

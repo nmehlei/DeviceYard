@@ -31,7 +31,7 @@ const SETUP_INSTRUCTIONS: string[] = [
   "Connect the device to the farm host over USB.",
   "On the device, enable Developer Options and turn on USB debugging.",
   'Run "adb devices" on the farm host and accept the USB debugging prompt on the device screen.',
-  'In Developer Options, turn ON "Disable adb authorization timeout" and turn OFF "Verify apps over USB" - otherwise the device forgets this host after 7 days and Play Protect can hang installs. The device card warns about both and an admin can fix them with one click.',
+  'In Developer Options, turn ON "Disable adb authorization timeout" and turn OFF "Verify apps over USB" - otherwise the device forgets this host after 7 days and Play Protect can hang installs. Also turn OFF automatic system updates, so update screens do not interrupt runs, and install updates by hand. The device card warns about these and an admin can fix them with one click.',
   'Confirm the serial "adb devices" prints matches the id you register here - that serial is this device\'s permanent identity.',
   'Once "adb devices" shows it as authorized, use "Enable" on its card to add it to the pool of devices jobs run on.',
 ];
