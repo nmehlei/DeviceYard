@@ -470,11 +470,12 @@ test("GET /api/devices/:id/screenshot on an unknown device returns 404", async (
   expect(res.status).toBe(404);
 });
 
-test("the add-device instructions tell the operator to disable both expiring/blocking settings", async () => {
+test("the add-device instructions tell the operator to disable the expiring/blocking settings", async () => {
   const res = await request(app()).post("/api/devices").send({ id: "new-device" });
 
   expect(res.status).toBe(201);
   const text = res.body.setupInstructions.join("\n");
   expect(text).toMatch(/Disable adb authorization timeout/);
   expect(text).toMatch(/Verify apps over USB/);
+  expect(text).toMatch(/automatic system updates/);
 });

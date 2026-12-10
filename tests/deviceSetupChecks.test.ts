@@ -6,7 +6,8 @@ import {
   unknownSetupChecks,
 } from "../src/deviceSetupChecks";
 
-// Captured from the farm's Galaxy S10 on 2026-10-03 with both settings fixed.
+// Captured from the farm's Galaxy S10 on 2026-10-03 with both adb settings fixed.
+// The ota-auto-update section is synthetic: it has not been read from a device.
 const REAL_OK_OUTPUT =
   "SM-G973F\n__DY_CHECK_adb-auth-timeout__\n0\n__DY_CHECK_adb-install-verification__\n0\n__DY_CHECK_ota-auto-update__\n1\n";
 

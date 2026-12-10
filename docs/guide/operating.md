@@ -86,9 +86,12 @@ changes them on its own.
 
 **Why automatic system updates matter.** A Samsung device that updates itself
 puts update and restart screens over the app under test, which fails the run.
-The per-job cleanup also force-stops the Samsung update apps. This has not yet
-been confirmed on a device to stop those screens. With automatic updates off,
-install system updates (including security patches) by hand.
+The per-job cleanup also force-stops the Samsung update apps before every job,
+whether or not the setting is applied, which can delay their update checks on a
+busy farm. Neither measure is confirmed on a device to stop those screens:
+Samsung's updater may ignore the setting. Install system updates (including
+security patches) by hand. To undo the setting:
+`adb shell settings put global ota_disable_automatic_update 0`.
 
 **Why the authorization timeout matters.** Android 11+ drops an "Always allow
 from this computer" grant once its last recorded connection is 7 days old. A

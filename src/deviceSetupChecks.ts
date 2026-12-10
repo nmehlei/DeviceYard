@@ -69,13 +69,13 @@ export const SETUP_CHECKS: readonly DeviceSetupCheck[] = [
     fixArgs: ["settings", "put", "global", "verifier_verify_adb_installs", "0"],
   },
   {
-    // Samsung's "Auto update system" switch (Developer options). Unset keeps
-    // the default, which downloads and installs updates unattended - the
-    // device then shows the update/restart screens over a running job.
+    // AOSP's "Automatic system updates" switch (Developer options). Whether
+    // Samsung's own updater honours it is unconfirmed, and the read-back
+    // after a fix only proves the value was stored.
     id: "ota-auto-update",
     title: "System updates install automatically",
     detail:
-      "The device downloads and installs Samsung system updates on its own; the update and restart screens cover the app mid-run and fail the job.",
+      "System update and restart screens can cover the app mid-run. Turning automatic updates off may not stop them on every vendor, and means installing security patches by hand.",
     readArgs: ["settings", "get", "global", "ota_disable_automatic_update"],
     isOk: isOne,
     fixArgs: ["settings", "put", "global", "ota_disable_automatic_update", "1"],
