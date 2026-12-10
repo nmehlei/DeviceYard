@@ -11,6 +11,11 @@
  *     install, and for an unrecognised debug build that verification is
  *     suspected of blocking on an on-screen prompt until the job times out.
  *
+ * ota_disable_automatic_update was added afterwards for Samsung system-update
+ * screens covering the app mid-run. Unlike the two above it has NOT been
+ * verified on a farm device yet: confirm the key against the device before
+ * relying on the Fix button.
+ *
  * See docs/superpowers/specs/2026-10-02-device-setup-checks-design.md.
  */
 
@@ -39,6 +44,7 @@ export interface SetupCheckResult {
 // means the Android default - exactly the behaviour these checks exist to
 // turn off. Only an explicit 0 is ok.
 const isZero = (output: string) => output.trim() === "0";
+const isOne = (output: string) => output.trim() === "1";
 
 export const SETUP_CHECKS: readonly DeviceSetupCheck[] = [
   {
@@ -61,6 +67,18 @@ export const SETUP_CHECKS: readonly DeviceSetupCheck[] = [
     readArgs: ["settings", "get", "global", "verifier_verify_adb_installs"],
     isOk: isZero,
     fixArgs: ["settings", "put", "global", "verifier_verify_adb_installs", "0"],
+  },
+  {
+    // Samsung's "Auto update system" switch (Developer options). Unset keeps
+    // the default, which downloads and installs updates unattended - the
+    // device then shows the update/restart screens over a running job.
+    id: "ota-auto-update",
+    title: "System updates install automatically",
+    detail:
+      "The device downloads and installs Samsung system updates on its own; the update and restart screens cover the app mid-run and fail the job.",
+    readArgs: ["settings", "get", "global", "ota_disable_automatic_update"],
+    isOk: isOne,
+    fixArgs: ["settings", "put", "global", "ota_disable_automatic_update", "1"],
   },
 ];
 

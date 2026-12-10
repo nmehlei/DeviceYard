@@ -134,3 +134,8 @@ test("every preparation disables airplane mode, and a failure is only a warning"
   expect(calls).toContainEqual(["adb", "-s", DEVICE, "shell", "cmd", "connectivity", "airplane-mode", "disable"]);
   expect(result.warnings.some((w) => w.startsWith("disable airplane mode failed"))).toBe(true);
 });
+
+test("cleanup force-stops the Samsung software update packages", async () => {
+  const { NUISANCE_PACKAGES } = await import("../src/device");
+  expect(NUISANCE_PACKAGES).toEqual(expect.arrayContaining(["com.wssyncmldm", "com.sec.android.soagent"]));
+});

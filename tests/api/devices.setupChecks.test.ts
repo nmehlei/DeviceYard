@@ -80,12 +80,12 @@ describe("GET /api/devices setupChecks", () => {
   test("an online device reports each check from the probe", async () => {
     const { runner } = fakeAdb({
       state: "device",
-      probeStdout: "SM-G973F\n__DY_CHECK_adb-auth-timeout__\nnull\n__DY_CHECK_adb-install-verification__\n0\n",
+      probeStdout: "SM-G973F\n__DY_CHECK_adb-auth-timeout__\nnull\n__DY_CHECK_adb-install-verification__\n0\n__DY_CHECK_ota-auto-update__\n1\n",
     });
     const res = await request(app(runner)).get("/api/devices");
 
     expect(res.status).toBe(200);
-    expect(okById(res.body)).toEqual({ "adb-auth-timeout": false, "adb-install-verification": true });
+    expect(okById(res.body)).toEqual({ "adb-auth-timeout": false, "adb-install-verification": true, "ota-auto-update": true });
     expect(res.body.devices[0].setupChecks[0].title).toBe("USB debugging approval expires");
     expect(res.body.devices[0].model).toBe("SM-G973F");
   });
@@ -103,7 +103,7 @@ describe("GET /api/devices setupChecks", () => {
     const { runner, calls } = fakeAdb({ state: "unauthorized" });
     const res = await request(app(runner)).get("/api/devices");
 
-    expect(okById(res.body)).toEqual({ "adb-auth-timeout": null, "adb-install-verification": null });
+    expect(okById(res.body)).toEqual({ "adb-auth-timeout": null, "adb-install-verification": null, "ota-auto-update": null });
     expect(calls.some((c) => c.includes("shell"))).toBe(false);
   });
 
@@ -112,7 +112,7 @@ describe("GET /api/devices setupChecks", () => {
     const res = await request(app(runner)).get("/api/devices");
 
     expect(res.status).toBe(200);
-    expect(okById(res.body)).toEqual({ "adb-auth-timeout": null, "adb-install-verification": null });
+    expect(okById(res.body)).toEqual({ "adb-auth-timeout": null, "adb-install-verification": null, "ota-auto-update": null });
   });
 });
 
